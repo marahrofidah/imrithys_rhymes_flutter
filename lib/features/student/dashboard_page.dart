@@ -2,6 +2,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../services/supabase_service.dart';
+import '../../services/notification_service.dart';
+import '../../models/daily_notification_model.dart';
 
 class StudentDashboardPage extends StatefulWidget {
   final String? classId;
@@ -21,6 +23,8 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
   int _streakCount = 0;
   bool _isClassMode = false;
   String? _classId;
+  DailyNotificationModel? _dailyNotification;
+  bool _hasUnreadNotification = false;
   List<Map<String, dynamic>> _topActiveClassmates = [];
   bool _loadingClassmates = false;
 
@@ -46,6 +50,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
         count = await SupabaseService().getStudentStreakCount(userId);
         if (_classId != null) {
           _loadClassmates(_classId!);
+          _loadDailyNotification(_classId!);
         }
       } else {
         streakReset = await AuthService().checkAndResetLocalStreak(userId);
@@ -132,6 +137,9 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
 
       if (classId != null) {
         _loadClassmates(classId);
+        _loadDailyNotification(classId);
+      } else {
+        NotificationService().scheduleDaily20Reminder();
       }
     } catch (e) {
       debugPrint('Error checking enrollment: $e');
@@ -140,6 +148,31 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
           _checkingEnrollment = false;
         });
       }
+    }
+  }
+
+  Future<void> _loadDailyNotification(String classId) async {
+    try {
+      final notif = await SupabaseService().getTodayClassNotification(classId);
+      if (!mounted) return;
+      setState(() {
+        _dailyNotification = notif;
+        if (notif != null) {
+          _hasUnreadNotification = true;
+        }
+      });
+
+      // Jadwalkan notifikasi lokal HP pada pukul 20:00
+      if (notif != null && !notif.isFromSystem) {
+        NotificationService().scheduleDaily20Reminder(
+          title: '📢 ${notif.title}',
+          body: notif.message,
+        );
+      } else {
+        NotificationService().scheduleDaily20Reminder();
+      }
+    } catch (e) {
+      debugPrint('Error loading daily notification: $e');
     }
   }
 
@@ -409,6 +442,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                                       if (mounted) {
                                         setState(() {
                                           _isClassMode = true;
+                                          _classId = classData.id;
                                         });
                                         _loadStreak();
                                       }
@@ -565,35 +599,98 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Info icon
-                    GestureDetector(
-                      onTap: () => Navigator.pushNamed(context, '/info'),
-                      child: Container(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: const Color(0xFFA3C7F0),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.10),
-                              blurRadius: 5,
-                              spreadRadius: 1,
-                              offset: const Offset(0, 2),
+                    // Info & Notification Icons
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Info icon
+                        GestureDetector(
+                          onTap: () => Navigator.pushNamed(context, '/info'),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFFA3C7F0),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.10),
+                                  blurRadius: 5,
+                                  spreadRadius: 1,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'i',
-                            style: TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.bold,
-                              color: Color.fromARGB(255, 255, 255, 255),
+                            child: const Center(
+                              child: Text(
+                                'i',
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color.fromARGB(255, 255, 255, 255),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+
+                        // Bell notification icon
+                        GestureDetector(
+                          onTap: () {
+                            setState(() => _hasUnreadNotification = false);
+                            _showNotificationDialog(_dailyNotification);
+                          },
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: const Color(0xFFA3C7F0),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.10,
+                                      ),
+                                      blurRadius: 5,
+                                      spreadRadius: 1,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: const Center(
+                                  child: Icon(
+                                    Icons.notifications_rounded,
+                                    color: Colors.white,
+                                    size: 22,
+                                  ),
+                                ),
+                              ),
+                              if (_hasUnreadNotification &&
+                                  _dailyNotification != null)
+                                Positioned(
+                                  right: 1,
+                                  top: 1,
+                                  child: Container(
+                                    width: 13,
+                                    height: 13,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEF4444),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
 
                     // Logo tengah
@@ -803,6 +900,10 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                   _buildSimpleClassmateLeaderboard(),
                   const SizedBox(height: 14),
                 ],
+
+                // ── Notifikasi Harian Card (Pesan Guru / Sistem 20:00) ──
+                _buildDailyNotificationCard(),
+                const SizedBox(height: 14),
 
                 Container(
                   width: double.infinity,
@@ -1324,6 +1425,297 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
           ),
         ],
       ),
+    );
+  }
+
+  // ─────────────────────────────────────────
+  // Notifikasi Harian Card (Guru / Sistem 20:00)
+  // ─────────────────────────────────────────
+  Widget _buildDailyNotificationCard() {
+    final notif = _dailyNotification;
+    final now = DateTime.now();
+    final isPast20 = now.hour >= 20;
+
+    // Jika mode mandiri dan belum jam 20, tidak perlu tampil
+    if (!_isClassMode && !isPast20) return const SizedBox.shrink();
+
+    final bool isFromTeacher = notif != null && !notif.isFromSystem;
+    final bool isSystemFallback = notif != null && notif.isFromSystem;
+
+    Color borderColor;
+    Color iconBgColor;
+    Color iconColor;
+    IconData cardIcon;
+    String badgeText;
+    Color badgeColor;
+    Color badgeTextColor;
+    String displayTitle;
+    String displayBody;
+
+    if (isFromTeacher) {
+      borderColor = const Color(0xFF65A6F1).withValues(alpha: 0.35);
+      iconBgColor = const Color(0xFFE8F1FC);
+      iconColor = const Color(0xFF65A6F1);
+      cardIcon = Icons.campaign_rounded;
+      badgeText = 'Pesan dari Ustadz/ah 📢';
+      badgeColor = const Color(0xFFE8F1FC);
+      badgeTextColor = const Color(0xFF2563EB);
+      displayTitle = notif.title;
+      displayBody = notif.message;
+    } else if (isSystemFallback || isPast20) {
+      borderColor = const Color(0xFFFFA231).withValues(alpha: 0.45);
+      iconBgColor = const Color(0xFFFFF3E0);
+      iconColor = const Color(0xFFF59E0B);
+      cardIcon = Icons.alarm_on_rounded;
+      badgeText = 'Pengingat Sistem (20:00) 🌙';
+      badgeColor = const Color(0xFFFEF3C7);
+      badgeTextColor = const Color(0xFFD97706);
+      displayTitle = notif?.title ?? '⏰ Pengingat Pergantian Hari!';
+      displayBody =
+          notif?.message ??
+          'Waktu hampir berganti ke esok hari! Yuk selesaikan tikror hari ini agar streak belajarmu tetap menyala 🔥';
+    } else {
+      borderColor = Colors.grey.shade300;
+      iconBgColor = const Color(0xFFF1F5F9);
+      iconColor = Colors.grey.shade600;
+      cardIcon = Icons.schedule_rounded;
+      badgeText = 'Pesan Guru Hari Ini ⏳';
+      badgeColor = const Color(0xFFF1F5F9);
+      badgeTextColor = const Color(0xFF64748B);
+      displayTitle = 'Menunggu Pesan dari Guru';
+      displayBody =
+          'Ustadz/ah belum mengirim pesan pengingat hari ini. Jika belum ada saat jam 20:00, sistem akan otomatis mengirimkan pengingat belajar.';
+    }
+
+    return GestureDetector(
+      onTap: () {
+        setState(() => _hasUnreadNotification = false);
+        _showNotificationDialog(notif);
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(color: borderColor, width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: iconBgColor,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(cardIcon, color: iconColor, size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        badgeText,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: badgeTextColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 14,
+                  color: Colors.grey,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              displayTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF2D2D2D),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              displayBody,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey.shade700,
+                height: 1.35,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showNotificationDialog(DailyNotificationModel? notif) {
+    final now = DateTime.now();
+    final isPast20 = now.hour >= 20;
+    final isTeacher = notif != null && !notif.isFromSystem;
+    final isSystem =
+        (notif != null && notif.isFromSystem) || (notif == null && isPast20);
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return Dialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: isTeacher
+                        ? const Color(0xFFE8F1FC)
+                        : (isSystem
+                              ? const Color(0xFFFFF3E0)
+                              : const Color(0xFFF1F5F9)),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Center(
+                    child: Icon(
+                      isTeacher
+                          ? Icons.campaign_rounded
+                          : (isSystem
+                                ? Icons.alarm_on_rounded
+                                : Icons.schedule_rounded),
+                      size: 32,
+                      color: isTeacher
+                          ? const Color(0xFF65A6F1)
+                          : (isSystem ? const Color(0xFFFFA231) : Colors.grey),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  isTeacher
+                      ? notif.title
+                      : (isSystem
+                            ? (notif?.title ?? '⏰ Pengingat Pergantian Hari!')
+                            : 'Belum Ada Pesan'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF2D2D2D),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isTeacher
+                      ? 'Dari: ${notif.teacherName ?? "Ustadz/ah"}'
+                      : (isSystem
+                            ? 'Pengingat Otomatis Sistem (20:00)'
+                            : 'Menunggu pesan guru'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isTeacher
+                        ? const Color(0xFF2563EB)
+                        : (isSystem ? const Color(0xFFD97706) : Colors.grey),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.grey.shade200),
+                  ),
+                  child: Text(
+                    isTeacher
+                        ? notif.message
+                        : (isSystem
+                              ? (notif?.message ??
+                                    'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus 🔥')
+                              : 'Ustadz/ah belum mengirimkan pesan pengingat untuk hari ini. Notifikasi otomatis sistem akan muncul pada pukul 20:00 jika guru belum mengirim pesan.'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey.shade800,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF65A6F1),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      elevation: 0,
+                    ),
+                    onPressed: () {
+                      Navigator.pop(dialogCtx);
+                      Navigator.pushNamed(context, '/dengarkan-syair');
+                    },
+                    child: const Text(
+                      'Dengarkan Syair Sekarang 🎧',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogCtx),
+                  child: const Text(
+                    'Tutup',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

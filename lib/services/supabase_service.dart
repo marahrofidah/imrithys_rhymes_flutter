@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/user_model.dart';
 import '../models/class_model.dart';
+import '../models/daily_notification_model.dart';
 
 class SupabaseService {
   static final SupabaseService _instance = SupabaseService._internal();
@@ -691,6 +692,124 @@ class SupabaseService {
     } catch (e) {
       debugPrint('Get students progress error: $e');
       return {};
+    }
+  }
+
+  // ========== DAILY NOTIFICATION METHODS ==========
+
+  /// Format tanggal ke YYYY-MM-DD
+  String _formatDateOnly(DateTime dt) {
+    return "${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}";
+  }
+
+  /// Ambil notifikasi hari ini untuk kelas tertentu.
+  /// Jika guru belum mengirim notifikasi:
+  /// - Jika jam >= 20:00 (malam) atau forceSystemFallback = true: mengembalikan notifikasi otomatis dari sistem.
+  /// - Jika jam < 20:00: mengembalikan null (belum ada notifikasi).
+  Future<DailyNotificationModel?> getTodayClassNotification(
+    String classId, {
+    bool forceSystemFallback = false,
+  }) async {
+    try {
+      final todayStr = _formatDateOnly(DateTime.now());
+
+      final response = await _client
+          .from('daily_notifications')
+          .select('*, users:teacher_id(full_name, username)')
+          .eq('class_id', classId)
+          .eq('notification_date', todayStr)
+          .maybeSingle();
+
+      if (response != null) {
+        return DailyNotificationModel.fromJson(response);
+      }
+
+      // Jika guru belum kirim, cek apakah jam sudah mendekati pergantian hari (>= 20:00)
+      final currentHour = DateTime.now().hour;
+      if (currentHour >= 20 || forceSystemFallback) {
+        return DailyNotificationModel.systemFallback(classId: classId);
+      }
+
+      return null;
+    } catch (e) {
+      debugPrint('Get today notification error: $e');
+      // Jika terjadi error (misal tabel belum dibuat / offline), tetap berikan fallback jika jam >= 20
+      if (DateTime.now().hour >= 20 || forceSystemFallback) {
+        return DailyNotificationModel.systemFallback(classId: classId);
+      }
+      return null;
+    }
+  }
+
+  /// Ambil notifikasi hari ini yang dikirim oleh guru untuk kelasnya
+  Future<DailyNotificationModel?> getTeacherTodayNotification(String classId) async {
+    try {
+      final todayStr = _formatDateOnly(DateTime.now());
+
+      final response = await _client
+          .from('daily_notifications')
+          .select('*, users:teacher_id(full_name, username)')
+          .eq('class_id', classId)
+          .eq('notification_date', todayStr)
+          .maybeSingle();
+
+      if (response == null) return null;
+      return DailyNotificationModel.fromJson(response);
+    } catch (e) {
+      debugPrint('Get teacher today notification error: $e');
+      return null;
+    }
+  }
+
+  /// Simpan atau update notifikasi harian dari guru
+  Future<bool> sendOrUpdateDailyNotification({
+    required String classId,
+    required String teacherId,
+    required String title,
+    required String message,
+  }) async {
+    try {
+      final today = DateTime.now();
+      final todayStr = _formatDateOnly(today);
+
+      await _client.from('daily_notifications').upsert(
+        {
+          'class_id': classId,
+          'teacher_id': teacherId,
+          'title': title.trim(),
+          'message': message.trim(),
+          'notification_date': todayStr,
+          'updated_at': today.toUtc().toIso8601String(),
+        },
+        onConflict: 'class_id,notification_date',
+      );
+
+      return true;
+    } catch (e) {
+      debugPrint('Send daily notification error: $e');
+      return false;
+    }
+  }
+
+  /// Ambil riwayat notifikasi untuk suatu kelas
+  Future<List<DailyNotificationModel>> getClassNotificationHistory(
+    String classId, {
+    int limit = 10,
+  }) async {
+    try {
+      final response = await _client
+          .from('daily_notifications')
+          .select('*, users:teacher_id(full_name, username)')
+          .eq('class_id', classId)
+          .order('notification_date', ascending: false)
+          .limit(limit);
+
+      return (response as List)
+          .map((item) => DailyNotificationModel.fromJson(item))
+          .toList();
+    } catch (e) {
+      debugPrint('Get class notification history error: $e');
+      return [];
     }
   }
 }

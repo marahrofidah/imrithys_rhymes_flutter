@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../services/auth_service.dart';
 import '../../services/supabase_service.dart';
 import '../../models/class_model.dart';
+import '../../models/daily_notification_model.dart';
 import 'stats_page.dart';
 import 'profile_page.dart';
 
@@ -21,6 +22,7 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
   late final String teacherGender;
 
   ClassModel? _classModel;
+  DailyNotificationModel? _todayNotification;
   List<Map<String, dynamic>> _students = [];
   Map<String, Map<String, dynamic>> _studentProgressMap = {};
   bool _isLoading = true;
@@ -40,10 +42,12 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
 
   Future<void> _loadData() async {
     setState(() => _isLoading = true);
-    
+
     bool offline = false;
     try {
-      final result = await InternetAddress.lookup('example.com').timeout(const Duration(seconds: 2));
+      final result = await InternetAddress.lookup(
+        'example.com',
+      ).timeout(const Duration(seconds: 2));
       if (result.isEmpty || result[0].rawAddress.isEmpty) {
         offline = true;
       }
@@ -63,7 +67,9 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
         final classData = await supabase.getClassByTeacherId(teacherId);
         List<Map<String, dynamic>> students = [];
         Map<String, Map<String, dynamic>> progressMap = {};
+        DailyNotificationModel? todayNotif;
         if (classData != null) {
+          todayNotif = await supabase.getTeacherTodayNotification(classData.id);
           students = await supabase.getStudentsInClass(classData.id);
           final studentIds = students.map((s) => s['id'] as String).toList();
           progressMap = await supabase.getStudentsQuizAndStreak(studentIds);
@@ -86,14 +92,17 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
             final streakCompare = bStreak.compareTo(aStreak);
             if (streakCompare != 0) return streakCompare;
 
-            final aName = a['full_name'] as String? ?? a['username'] as String? ?? '';
-            final bName = b['full_name'] as String? ?? b['username'] as String? ?? '';
+            final aName =
+                a['full_name'] as String? ?? a['username'] as String? ?? '';
+            final bName =
+                b['full_name'] as String? ?? b['username'] as String? ?? '';
             return aName.compareTo(bName);
           });
         }
         if (mounted) {
           setState(() {
             _classModel = classData;
+            _todayNotification = todayNotif;
             _students = students;
             _studentProgressMap = progressMap;
             _isLoading = false;
@@ -366,6 +375,10 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
         _buildKodeKelasCard(),
         const SizedBox(height: 14),
 
+        // ── Notifikasi Harian Card ──
+        _buildDailyNotificationCard(),
+        const SizedBox(height: 14),
+
         // ── Stats Row ──
         _buildStatsRow(),
         const SizedBox(height: 20),
@@ -533,6 +546,547 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
+    );
+  }
+
+  // ─────────────────────────────────────────
+  // Notifikasi Harian Card
+  // ─────────────────────────────────────────
+  Widget _buildDailyNotificationCard() {
+    final isSent = _todayNotification != null;
+    final now = DateTime.now();
+    final isPast20 = now.hour >= 20;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(32),
+        border: Border.all(
+          color: isSent
+              ? const Color(0xFF65A6F1).withValues(alpha: 0.3)
+              : const Color(0xFFFFA231).withValues(alpha: 0.4),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (isSent ? const Color(0xFF65A6F1) : const Color(0xFFFFA231))
+                .withValues(alpha: 0.12),
+            blurRadius: 10,
+            spreadRadius: 1,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Row
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isSent
+                          ? const Color(0xFFE8F1FC)
+                          : const Color(0xFFFFF4E5),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      isSent
+                          ? Icons.notifications_active_rounded
+                          : Icons.notification_add_rounded,
+                      color: isSent
+                          ? const Color(0xFF65A6F1)
+                          : const Color(0xFFFFA231),
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'Pesan Harian Murid',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2D2D2D),
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: isSent
+                      ? const Color(0xFFE6F7ED)
+                      : const Color(0xFFFFF4E5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isSent
+                          ? Icons.check_circle_rounded
+                          : Icons.schedule_rounded,
+                      size: 13,
+                      color: isSent
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFFFA231),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      isSent
+                          ? 'Terkirim'
+                          : (isPast20 ? 'Sistem Aktif (20:00)' : 'Belum Kirim'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: isSent
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFFFA231),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          if (isSent) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7FAFD),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: const Color(0xFF65A6F1).withValues(alpha: 0.15),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _todayNotification!.title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2D2D2D),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '"${_todayNotification!.message}"',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontStyle: FontStyle.italic,
+                      color: Colors.grey.shade700,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 40,
+              child: OutlinedButton.icon(
+                onPressed: () => _showSendNotificationDialog(),
+                icon: const Icon(Icons.edit_rounded, size: 16),
+                label: const Text(
+                  'Ubah Pesan Hari Ini',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF65A6F1),
+                  side: const BorderSide(color: Color(0xFF65A6F1)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ] else ...[
+            Text(
+              isPast20
+                  ? 'Karena Anda belum mengirim pesan dan waktu sudah melewati pukul 20:00, murid akan menerima notifikasi pengingat otomatis dari sistem.'
+                  : 'Anda belum mengirimkan pesan pengingat untuk murid hari ini. Jika belum dikirim saat pukul 20:00, sistem akan otomatis mengirimkan notifikasi.',
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey.shade600,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 42,
+              child: ElevatedButton.icon(
+                onPressed: () => _showSendNotificationDialog(),
+                icon: const Icon(
+                  Icons.send_rounded,
+                  size: 16,
+                  color: Colors.white,
+                ),
+                label: const Text(
+                  'Kirim Pesan Hari Ini',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF65A6F1),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _showSendNotificationDialog() {
+    if (_classModel == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kelas belum terdaftar!'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final isEditing = _todayNotification != null;
+    final titleController = TextEditingController(
+      text: _todayNotification?.title ?? 'Pesan dari $teacherName',
+    );
+    final messageController = TextEditingController(
+      text: _todayNotification?.message ?? '',
+    );
+    bool isSubmitting = false;
+
+    final quickTemplates = [
+      'Ayo selesaikan tikror 5x hari ini sebelum malam!',
+      'Jangan lupa muraja\'ah dan jaga streak belajarmu!',
+      'Semangat menghafal bait nadhom Imrithy hari ini!',
+      'Tetap istiqomah belajar ya santri sekalian!',
+    ];
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFE8F1FC),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.campaign_rounded,
+                                color: Color(0xFF65A6F1),
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              isEditing
+                                  ? 'Ubah Pesan Harian'
+                                  : 'Kirim Pesan Harian',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2D2D2D),
+                              ),
+                            ),
+                          ],
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 20),
+                          onPressed: () => Navigator.pop(dialogCtx),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Pesan Cepat (Klik untuk memilih):',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: quickTemplates.map((t) {
+                        return InkWell(
+                          onTap: () {
+                            setDialogState(() {
+                              messageController.text = t;
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: Colors.grey.shade300),
+                            ),
+                            child: Text(
+                              t,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Judul Pesan',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2D2D2D),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: titleController,
+                      decoration: InputDecoration(
+                        hintText: 'Contoh: Semangat Belajar Hari Ini',
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF65A6F1),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Isi Pesan ke Murid',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2D2D2D),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: messageController,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        hintText:
+                            'Ketik pesan motivasi atau pengingat belajar...',
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF65A6F1),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: isSubmitting
+                                ? null
+                                : () => Navigator.pop(dialogCtx),
+                            style: OutlinedButton.styleFrom(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                            child: const Text('Batal'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: isSubmitting
+                                ? null
+                                : () async {
+                                    final title = titleController.text.trim();
+                                    final message = messageController.text
+                                        .trim();
+                                    if (message.isEmpty) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Pesan tidak boleh kosong!',
+                                          ),
+                                          backgroundColor: Colors.redAccent,
+                                        ),
+                                      );
+                                      return;
+                                    }
+
+                                    setDialogState(() => isSubmitting = true);
+
+                                    final success = await SupabaseService()
+                                        .sendOrUpdateDailyNotification(
+                                          classId: _classModel!.id,
+                                          teacherId: teacherId,
+                                          title: title.isEmpty
+                                              ? 'Pesan dari Guru'
+                                              : title,
+                                          message: message,
+                                        );
+
+                                    if (!context.mounted) return;
+                                    if (!dialogCtx.mounted) return;
+
+                                    setDialogState(() => isSubmitting = false);
+                                    Navigator.pop(dialogCtx);
+
+                                    if (success) {
+                                      _loadData();
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            isEditing
+                                                ? 'Pesan harian berhasil diperbarui!'
+                                                : 'Pesan harian berhasil dikirim ke murid! 🎉',
+                                          ),
+                                          backgroundColor: const Color(
+                                            0xFF65A6F1,
+                                          ),
+                                          behavior: SnackBarBehavior.floating,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    } else {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Gagal menyimpan pesan. Pastikan tabel daily_notifications sudah dibuat.',
+                                          ),
+                                          backgroundColor: Colors.redAccent,
+                                        ),
+                                      );
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF65A6F1),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              elevation: 0,
+                            ),
+                            child: isSubmitting
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    isEditing ? 'Simpan' : 'Kirim',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -823,7 +1377,9 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Keluar dari Akun'),
-        content: const Text('Apakah Anda yakin ingin keluar dari akun Anda? Sesi login akan dihapus.'),
+        content: const Text(
+          'Apakah Anda yakin ingin keluar dari akun Anda? Sesi login akan dihapus.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -832,7 +1388,11 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
           TextButton(
             onPressed: () {
               AuthService().logout();
-              Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+              Navigator.pushNamedAndRemoveUntil(
+                context,
+                '/login',
+                (route) => false,
+              );
             },
             child: const Text('Logout', style: TextStyle(color: Colors.red)),
           ),
