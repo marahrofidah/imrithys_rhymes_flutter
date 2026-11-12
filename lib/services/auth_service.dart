@@ -79,6 +79,17 @@ class AuthService {
     return _prefs.getInt('mandiri_streak_count_$userId') ?? 0;
   }
 
+  Future<bool> isLocalActiveToday(String userId) async {
+    final lastActiveDate =
+        _prefs.getString('mandiri_last_active_date_$userId');
+    if (lastActiveDate == null) return false;
+
+    final today = DateTime.now();
+    final todayDate =
+        '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    return lastActiveDate == todayDate;
+  }
+
   Future<bool> checkAndResetLocalStreak(String userId) async {
     final streakCount = _prefs.getInt('mandiri_streak_count_$userId') ?? 0;
     if (streakCount == 0) return false;

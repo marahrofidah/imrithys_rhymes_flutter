@@ -611,6 +611,7 @@ class SupabaseService {
         progressMap[id] = {
           'quiz_passed': 0,
           'streak': 0,
+          'is_active_today': false,
         };
       }
 
@@ -674,17 +675,25 @@ class SupabaseService {
         }
       });
 
-      // Ambil streak
+      // Ambil streak & status aktif hari ini
       final streakResponse = await _client
           .from('student_streaks')
-          .select('student_id, streak_count')
+          .select('student_id, streak_count, last_active_date')
           .inFilter('student_id', studentIds);
+
+      final now = DateTime.now();
+      final todayDate =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
 
       for (final row in streakResponse as List) {
         final sid = row['student_id'] as String;
         final streak = row['streak_count'] as int? ?? 0;
+        final lastActive = row['last_active_date'] as String?;
+        final bool isActiveToday = lastActive?.startsWith(todayDate) ?? false;
         if (progressMap.containsKey(sid)) {
           progressMap[sid]!['streak'] = streak;
+          progressMap[sid]!['is_active_today'] = isActiveToday;
+          progressMap[sid]!['last_active_date'] = lastActive;
         }
       }
 
@@ -695,76 +704,66 @@ class SupabaseService {
     }
   }
 
-  // ========== DAILY NOTIFICATION METHODS ==========
+  // ========== DAILY NOTIFICATION METHODS (PER-MURID) ==========
 
   /// Format tanggal ke YYYY-MM-DD
   String _formatDateOnly(DateTime dt) {
     return "${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}";
   }
 
-  /// Ambil notifikasi hari ini untuk kelas tertentu.
-  /// Jika guru belum mengirim notifikasi:
-  /// - Jika jam >= 20:00 (malam) atau forceSystemFallback = true: mengembalikan notifikasi otomatis dari sistem.
-  /// - Jika jam < 20:00: mengembalikan null (belum ada notifikasi).
-  Future<DailyNotificationModel?> getTodayClassNotification(
-    String classId, {
-    bool forceSystemFallback = false,
-  }) async {
+  /// Ambil set ID murid yang sudah dikirimi notifikasi oleh guru hari ini untuk suatu kelas
+  Future<Set<String>> getTeacherTodaySentStudentIds(String classId) async {
     try {
       final todayStr = _formatDateOnly(DateTime.now());
-
       final response = await _client
           .from('daily_notifications')
-          .select('*, users:teacher_id(full_name, username)')
+          .select('student_id')
           .eq('class_id', classId)
           .eq('notification_date', todayStr)
-          .maybeSingle();
+          .eq('sender_type', 'teacher');
 
-      if (response != null) {
-        return DailyNotificationModel.fromJson(response);
+      final Set<String> sentIds = {};
+      for (final row in response as List) {
+        final sId = row['student_id'] as String?;
+        if (sId != null && sId.isNotEmpty) {
+          sentIds.add(sId);
+        }
       }
-
-      // Jika guru belum kirim, cek apakah jam sudah mendekati pergantian hari (>= 20:00)
-      final currentHour = DateTime.now().hour;
-      if (currentHour >= 20 || forceSystemFallback) {
-        return DailyNotificationModel.systemFallback(classId: classId);
-      }
-
-      return null;
+      return sentIds;
     } catch (e) {
-      debugPrint('Get today notification error: $e');
-      // Jika terjadi error (misal tabel belum dibuat / offline), tetap berikan fallback jika jam >= 20
-      if (DateTime.now().hour >= 20 || forceSystemFallback) {
-        return DailyNotificationModel.systemFallback(classId: classId);
-      }
-      return null;
+      debugPrint('Get today sent student ids error: $e');
+      return {};
     }
   }
 
-  /// Ambil notifikasi hari ini yang dikirim oleh guru untuk kelasnya
-  Future<DailyNotificationModel?> getTeacherTodayNotification(String classId) async {
+  @Deprecated('Use getTeacherTodaySentStudentIds instead.')
+  Future<Set<String>> getTodaySentStudentIds(String classId) {
+    return getTeacherTodaySentStudentIds(classId);
+  }
+
+  /// Read the student's persisted learning status for today.
+  Future<bool> isStudentActiveToday(String studentId) async {
     try {
       final todayStr = _formatDateOnly(DateTime.now());
-
       final response = await _client
-          .from('daily_notifications')
-          .select('*, users:teacher_id(full_name, username)')
-          .eq('class_id', classId)
-          .eq('notification_date', todayStr)
+          .from('student_streaks')
+          .select('last_active_date')
+          .eq('student_id', studentId)
           .maybeSingle();
 
-      if (response == null) return null;
-      return DailyNotificationModel.fromJson(response);
+      final lastActiveDate = response?['last_active_date'] as String?;
+      return lastActiveDate?.startsWith(todayStr) ?? false;
     } catch (e) {
-      debugPrint('Get teacher today notification error: $e');
-      return null;
+      debugPrint('Get student active status error: $e');
+      rethrow;
     }
   }
 
-  /// Simpan atau update notifikasi harian dari guru
-  Future<bool> sendOrUpdateDailyNotification({
+  /// Kirim / perbarui notifikasi personal dari guru ke murid tertentu
+  Future<bool> sendNotificationToStudent({
     required String classId,
     required String teacherId,
+    required String studentId,
     required String title,
     required String message,
   }) async {
@@ -776,31 +775,80 @@ class SupabaseService {
         {
           'class_id': classId,
           'teacher_id': teacherId,
+          'student_id': studentId,
+          'sender_type': 'teacher',
           'title': title.trim(),
           'message': message.trim(),
           'notification_date': todayStr,
           'updated_at': today.toUtc().toIso8601String(),
         },
-        onConflict: 'class_id,notification_date',
+        onConflict: 'student_id,notification_date',
       );
 
       return true;
     } catch (e) {
-      debugPrint('Send daily notification error: $e');
+      debugPrint('Send student notification error: $e');
       return false;
     }
   }
 
-  /// Ambil riwayat notifikasi untuk suatu kelas
-  Future<List<DailyNotificationModel>> getClassNotificationHistory(
-    String classId, {
+  /// Ambil notifikasi hari ini untuk murid tertentu:
+  /// - Jika guru sudah mengirim notifikasi khusus untuk murid ini -> return notifikasi tersebut.
+  /// - Jika belum ada notifikasi dari guru:
+  ///   - Jika murid SUDAH menyelesaikan target belajar hari ini (isStudentActiveToday = true) -> return null.
+  ///   - Jika murid BELUM belajar hari ini dan jam >= 20:00 (atau forceFallback = true) -> return fallback sistem otomatis.
+  ///   - Jika jam < 20:00 -> return null.
+  Future<DailyNotificationModel?> getTodayNotificationForStudent(
+    String studentId, {
+    String? classId,
+    bool isStudentActiveToday = false,
+    bool forceSystemFallback = false,
+  }) async {
+    try {
+      final todayStr = _formatDateOnly(DateTime.now());
+
+      final response = await _client
+          .from('daily_notifications')
+          .select('*, users:teacher_id(full_name, username)')
+          .eq('student_id', studentId)
+          .eq('notification_date', todayStr)
+          .maybeSingle();
+
+      if (response != null) {
+        return DailyNotificationModel.fromJson(response);
+      }
+
+      // Jika murid sudah menyelesaikan target belajar hari ini, tidak perlu pengingat sistem darurat malam!
+      if (isStudentActiveToday) {
+        return null;
+      }
+
+      // Jika murid belum selesai belajar dan jam >= 20:00
+      final currentHour = DateTime.now().hour;
+      if (currentHour >= 20 || forceSystemFallback) {
+        return DailyNotificationModel.systemFallback(
+          classId: classId ?? '',
+          studentId: studentId,
+        );
+      }
+
+      return null;
+    } catch (e) {
+      debugPrint('Get student notification error: $e');
+      rethrow;
+    }
+  }
+
+  /// Ambil riwayat notifikasi yang diterima seorang murid
+  Future<List<DailyNotificationModel>> getStudentNotificationHistory(
+    String studentId, {
     int limit = 10,
   }) async {
     try {
       final response = await _client
           .from('daily_notifications')
           .select('*, users:teacher_id(full_name, username)')
-          .eq('class_id', classId)
+          .eq('student_id', studentId)
           .order('notification_date', ascending: false)
           .limit(limit);
 
@@ -808,7 +856,7 @@ class SupabaseService {
           .map((item) => DailyNotificationModel.fromJson(item))
           .toList();
     } catch (e) {
-      debugPrint('Get class notification history error: $e');
+      debugPrint('Get student notification history error: $e');
       return [];
     }
   }

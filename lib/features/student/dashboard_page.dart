@@ -21,6 +21,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
   late final String userId;
   bool _checkingEnrollment = true;
   int _streakCount = 0;
+  bool _isActiveToday = false;
   bool _isClassMode = false;
   String? _classId;
   DailyNotificationModel? _dailyNotification;
@@ -45,6 +46,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
     try {
       bool streakReset = false;
       int count = 0;
+      bool? isActiveToday;
       if (_isClassMode) {
         streakReset = await SupabaseService().checkAndResetStreak(userId);
         count = await SupabaseService().getStudentStreakCount(userId);
@@ -55,9 +57,18 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
       } else {
         streakReset = await AuthService().checkAndResetLocalStreak(userId);
         count = await AuthService().getLocalStreakCount(userId);
+        isActiveToday = await AuthService().isLocalActiveToday(userId);
+        if (isActiveToday) {
+          await NotificationService().cancelDailyReminder();
+        } else {
+          await NotificationService().scheduleDaily20Reminder();
+        }
       }
       if (mounted) {
-        setState(() => _streakCount = count);
+        setState(() {
+          _streakCount = count;
+          if (isActiveToday != null) _isActiveToday = isActiveToday;
+        });
         if (streakReset) {
           _showStreakLoseDialog();
         }
@@ -87,6 +98,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
             'name': student['full_name'] ?? student['username'] ?? 'Murid',
             'gender': student['gender'] ?? '',
             'streak': stats['streak'] ?? 0,
+            'is_active_today': stats['is_active_today'] == true,
             'quiz_passed': stats['quiz_passed'] ?? 0,
           });
         }
@@ -153,23 +165,29 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
 
   Future<void> _loadDailyNotification(String classId) async {
     try {
-      final notif = await SupabaseService().getTodayClassNotification(classId);
+      final supabase = SupabaseService();
+      final isActiveToday = await supabase.isStudentActiveToday(userId);
+      final notif = await supabase.getTodayNotificationForStudent(
+        userId,
+        classId: classId,
+        isStudentActiveToday: isActiveToday,
+      );
       if (!mounted) return;
       setState(() {
+        _isActiveToday = isActiveToday;
         _dailyNotification = notif;
-        if (notif != null) {
-          _hasUnreadNotification = true;
-        }
+        _hasUnreadNotification = notif != null;
       });
 
-      // Jadwalkan notifikasi lokal HP pada pukul 20:00
-      if (notif != null && !notif.isFromSystem) {
-        NotificationService().scheduleDaily20Reminder(
+      if (isActiveToday) {
+        await NotificationService().cancelDailyReminder();
+      } else if (notif != null && !notif.isFromSystem) {
+        await NotificationService().scheduleDaily20Reminder(
           title: '📢 ${notif.title}',
           body: notif.message,
         );
       } else {
-        NotificationService().scheduleDaily20Reminder();
+        await NotificationService().scheduleDaily20Reminder();
       }
     } catch (e) {
       debugPrint('Error loading daily notification: $e');
@@ -324,7 +342,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                           textCapitalization: TextCapitalization.characters,
                           textAlign: TextAlign.center,
                           maxLength: 6,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 4,
@@ -942,19 +960,50 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Image.asset(
-                              'assets/images/api.webp',
-                              width: 38,
-                              height: 38,
-                              fit: BoxFit.contain,
+                            ColorFiltered(
+                              colorFilter: _isActiveToday
+                                  ? const ColorFilter.mode(
+                                      Colors.transparent,
+                                      BlendMode.dst,
+                                    )
+                                  : const ColorFilter.matrix([
+                                      0.2126,
+                                      0.7152,
+                                      0.0722,
+                                      0,
+                                      0,
+                                      0.2126,
+                                      0.7152,
+                                      0.0722,
+                                      0,
+                                      0,
+                                      0.2126,
+                                      0.7152,
+                                      0.0722,
+                                      0,
+                                      0,
+                                      0,
+                                      0,
+                                      0,
+                                      1,
+                                      0,
+                                    ]),
+                              child: Image.asset(
+                                'assets/images/api.webp',
+                                width: 38,
+                                height: 38,
+                                fit: BoxFit.contain,
+                              ),
                             ),
                             const SizedBox(width: 0),
                             Text(
                               '$_streakCount',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 38,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFFFF6B00),
+                                color: _isActiveToday
+                                    ? const Color(0xFFFF6B00)
+                                    : Colors.grey,
                               ),
                             ),
                           ],
@@ -1301,6 +1350,10 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
               // Take only the first name to keep it extremely clean
               final fullName = student['name'] as String;
               final firstName = fullName.split(' ').first;
+              final isActiveToday = student['is_active_today'] == true;
+              final streakColor = isActiveToday
+                  ? const Color(0xFFFFA231)
+                  : Colors.grey;
 
               return Expanded(
                 child: Column(
@@ -1379,18 +1432,18 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.local_fire_department_rounded,
-                          color: Color(0xFFFFA231),
+                          color: streakColor,
                           size: 13,
                         ),
                         const SizedBox(width: 2),
                         Text(
                           '${student['streak']}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFFFFA231),
+                            color: streakColor,
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -1440,7 +1493,9 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
     if (!_isClassMode && !isPast20) return const SizedBox.shrink();
 
     final bool isFromTeacher = notif != null && !notif.isFromSystem;
-    final bool isSystemFallback = notif != null && notif.isFromSystem;
+    final bool isAppreciation = _isActiveToday && !isFromTeacher;
+    final bool isSystemFallback =
+        notif != null && notif.isFromSystem && !_isActiveToday;
 
     Color borderColor;
     Color iconBgColor;
@@ -1462,6 +1517,17 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
       badgeTextColor = const Color(0xFF2563EB);
       displayTitle = notif.title;
       displayBody = notif.message;
+    } else if (isAppreciation) {
+      borderColor = const Color(0xFF10B981).withValues(alpha: 0.35);
+      iconBgColor = const Color(0xFFE6F7ED);
+      iconColor = const Color(0xFF10B981);
+      cardIcon = Icons.check_circle_rounded;
+      badgeText = 'Belajar Hari Ini Selesai 🎉';
+      badgeColor = const Color(0xFFE6F7ED);
+      badgeTextColor = const Color(0xFF059669);
+      displayTitle = 'Target Belajar Tercapai! 🎉';
+      displayBody =
+          'MasyaAllah, target belajarmu hari ini sudah tercapai. Pertahankan semangat dan streak-mu!';
     } else if (isSystemFallback || isPast20) {
       borderColor = const Color(0xFFFFA231).withValues(alpha: 0.45);
       iconBgColor = const Color(0xFFFFF3E0);
@@ -1479,12 +1545,12 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
       iconBgColor = const Color(0xFFF1F5F9);
       iconColor = Colors.grey.shade600;
       cardIcon = Icons.schedule_rounded;
-      badgeText = 'Pesan Guru Hari Ini ⏳';
+      badgeText = 'Pengingat Muraja’ah';
       badgeColor = const Color(0xFFF1F5F9);
       badgeTextColor = const Color(0xFF64748B);
-      displayTitle = 'Menunggu Pesan dari Guru';
+      displayTitle = 'Muraja’ah santai yuk!';
       displayBody =
-          'Ustadz/ah belum mengirim pesan pengingat hari ini. Jika belum ada saat jam 20:00, sistem akan otomatis mengirimkan pengingat belajar.';
+          'Luangkan sedikit waktu untuk tikror atau muraja’ah hari ini. Semangat menjaga hafalanmu!';
     }
 
     return GestureDetector(
@@ -1584,8 +1650,19 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
     final now = DateTime.now();
     final isPast20 = now.hour >= 20;
     final isTeacher = notif != null && !notif.isFromSystem;
+    final isAppreciation = _isActiveToday && !isTeacher;
     final isSystem =
-        (notif != null && notif.isFromSystem) || (notif == null && isPast20);
+        !isAppreciation &&
+        ((notif != null && notif.isFromSystem) || (notif == null && isPast20));
+    final notificationMessage = notif?.message.toLowerCase() ?? '';
+    final isQuizReminder =
+        isTeacher &&
+        (notificationMessage.contains('kuis') ||
+            notificationMessage.contains('quiz'));
+    final actionRoute = isQuizReminder ? '/kerjakan-kuis' : '/dengarkan-syair';
+    final actionLabel = isQuizReminder
+        ? 'Kerjakan Kuis Sekarang'
+        : 'Dengarkan Syair Sekarang';
 
     showDialog(
       context: context,
@@ -1605,22 +1682,30 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                   decoration: BoxDecoration(
                     color: isTeacher
                         ? const Color(0xFFE8F1FC)
-                        : (isSystem
-                              ? const Color(0xFFFFF3E0)
-                              : const Color(0xFFF1F5F9)),
+                        : (isAppreciation
+                              ? const Color(0xFFE6F7ED)
+                              : (isSystem
+                                    ? const Color(0xFFFFF3E0)
+                                    : const Color(0xFFF1F5F9))),
                     shape: BoxShape.circle,
                   ),
                   child: Center(
                     child: Icon(
                       isTeacher
                           ? Icons.campaign_rounded
-                          : (isSystem
-                                ? Icons.alarm_on_rounded
-                                : Icons.schedule_rounded),
+                          : (isAppreciation
+                                ? Icons.check_circle_rounded
+                                : (isSystem
+                                      ? Icons.alarm_on_rounded
+                                      : Icons.schedule_rounded)),
                       size: 32,
                       color: isTeacher
                           ? const Color(0xFF65A6F1)
-                          : (isSystem ? const Color(0xFFFFA231) : Colors.grey),
+                          : (isAppreciation
+                                ? const Color(0xFF10B981)
+                                : (isSystem
+                                      ? const Color(0xFFFFA231)
+                                      : Colors.grey)),
                     ),
                   ),
                 ),
@@ -1628,9 +1713,12 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                 Text(
                   isTeacher
                       ? notif.title
-                      : (isSystem
-                            ? (notif?.title ?? '⏰ Pengingat Pergantian Hari!')
-                            : 'Belum Ada Pesan'),
+                      : (isAppreciation
+                            ? 'Target Belajar Tercapai! 🎉'
+                            : (isSystem
+                                  ? (notif?.title ??
+                                        '⏰ Pengingat Pergantian Hari!')
+                                  : 'Pengingat Muraja’ah')),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 18,
@@ -1642,15 +1730,21 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                 Text(
                   isTeacher
                       ? 'Dari: ${notif.teacherName ?? "Ustadz/ah"}'
-                      : (isSystem
-                            ? 'Pengingat Otomatis Sistem (20:00)'
-                            : 'Menunggu pesan guru'),
+                      : (isAppreciation
+                            ? 'Terima kasih sudah belajar hari ini'
+                            : (isSystem
+                                  ? 'Pengingat Otomatis Sistem (20:00)'
+                                  : 'Pengingat santai untuk hari ini')),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: isTeacher
                         ? const Color(0xFF2563EB)
-                        : (isSystem ? const Color(0xFFD97706) : Colors.grey),
+                        : (isAppreciation
+                              ? const Color(0xFF059669)
+                              : (isSystem
+                                    ? const Color(0xFFD97706)
+                                    : Colors.grey)),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -1665,10 +1759,12 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                   child: Text(
                     isTeacher
                         ? notif.message
-                        : (isSystem
-                              ? (notif?.message ??
-                                    'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus 🔥')
-                              : 'Ustadz/ah belum mengirimkan pesan pengingat untuk hari ini. Notifikasi otomatis sistem akan muncul pada pukul 20:00 jika guru belum mengirim pesan.'),
+                        : (isAppreciation
+                              ? 'MasyaAllah, target belajarmu hari ini sudah tercapai. Pertahankan semangat dan streak-mu!'
+                              : (isSystem
+                                    ? (notif?.message ??
+                                          'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus 🔥')
+                                    : 'Luangkan sedikit waktu untuk tikror atau muraja’ah hari ini. Semangat menjaga hafalanmu!')),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 14,
@@ -1689,13 +1785,14 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                       ),
                       elevation: 0,
                     ),
-                    onPressed: () {
+                    onPressed: () async {
                       Navigator.pop(dialogCtx);
-                      Navigator.pushNamed(context, '/dengarkan-syair');
+                      await Navigator.pushNamed(context, actionRoute);
+                      if (mounted) _loadStreak();
                     },
-                    child: const Text(
-                      'Dengarkan Syair Sekarang 🎧',
-                      style: TextStyle(
+                    child: Text(
+                      actionLabel,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
                         fontSize: 14,

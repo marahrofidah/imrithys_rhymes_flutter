@@ -6,6 +6,7 @@ import '../../models/bab_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/supabase_service.dart';
 import '../../services/download_service.dart';
+import '../../services/notification_service.dart';
 
 class DengarkanSyairPage extends StatefulWidget {
   const DengarkanSyairPage({super.key});
@@ -205,6 +206,9 @@ class _DengarkanSyairPageState extends State<DengarkanSyairPage> {
         );
         final bool streakIncreased = await AuthService()
             .updateLocalStreakIfNeeded(_userId!);
+        if (await AuthService().isLocalActiveToday(_userId!)) {
+          await NotificationService().cancelDailyReminder();
+        }
         await _loadProgress();
         if (mounted && streakIncreased) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -251,6 +255,9 @@ class _DengarkanSyairPageState extends State<DengarkanSyairPage> {
       final bool streakIncreased = await _supabase.updateStreakIfNeeded(
         _userId!,
       );
+      if (await _supabase.isStudentActiveToday(_userId!)) {
+        await NotificationService().cancelDailyReminder();
+      }
 
       // Refresh progress display
       await _loadProgress();

@@ -2,6 +2,7 @@ class DailyNotificationModel {
   final String id;
   final String classId;
   final String? teacherId;
+  final String? studentId;
   final String? teacherName;
   final String senderType; // 'teacher' atau 'system'
   final String title;
@@ -13,6 +14,7 @@ class DailyNotificationModel {
     required this.id,
     required this.classId,
     this.teacherId,
+    this.studentId,
     this.teacherName,
     required this.senderType,
     required this.title,
@@ -36,12 +38,15 @@ class DailyNotificationModel {
       id: json['id'] as String? ?? '',
       classId: json['class_id'] as String? ?? '',
       teacherId: json['teacher_id'] as String?,
+      studentId: json['student_id'] as String?,
       teacherName: teacherName,
-      senderType: json['sender_type'] as String? ?? (json['teacher_id'] == null ? 'system' : 'teacher'),
+      senderType: json['sender_type'] as String? ??
+          (json['teacher_id'] == null ? 'system' : 'teacher'),
       title: json['title'] as String? ?? 'Notifikasi Harian',
       message: json['message'] as String? ?? '',
       notificationDate: json['notification_date'] != null
-          ? DateTime.tryParse(json['notification_date'].toString()) ?? DateTime.now()
+          ? DateTime.tryParse(json['notification_date'].toString()) ??
+              DateTime.now()
           : DateTime.now(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
@@ -54,6 +59,8 @@ class DailyNotificationModel {
       'id': id,
       'class_id': classId,
       'teacher_id': teacherId,
+      'student_id': studentId,
+      'sender_type': senderType,
       'title': title,
       'message': message,
       'notification_date':
@@ -65,6 +72,7 @@ class DailyNotificationModel {
   /// Factory untuk membuat notifikasi fallback sistem
   factory DailyNotificationModel.systemFallback({
     required String classId,
+    String? studentId,
     String? customTitle,
     String? customMessage,
   }) {
@@ -73,6 +81,7 @@ class DailyNotificationModel {
       id: 'system_fallback_${now.year}_${now.month}_${now.day}',
       classId: classId,
       teacherId: null,
+      studentId: studentId,
       teacherName: 'Sistem Imrithy',
       senderType: 'system',
       title: customTitle ?? '⏰ Pengingat Pergantian Hari!',
