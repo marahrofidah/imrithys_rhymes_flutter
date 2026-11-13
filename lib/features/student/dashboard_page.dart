@@ -26,6 +26,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
   String? _classId;
   DailyNotificationModel? _dailyNotification;
   bool _hasUnreadNotification = false;
+  final GlobalKey _notificationBellKey = GlobalKey();
   List<Map<String, dynamic>> _topActiveClassmates = [];
   bool _loadingClassmates = false;
 
@@ -655,6 +656,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
 
                         // Bell notification icon
                         GestureDetector(
+                          key: _notificationBellKey,
                           onTap: () {
                             setState(() => _hasUnreadNotification = false);
                             _showNotificationDialog(_dailyNotification);
@@ -1660,159 +1662,422 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
         (notificationMessage.contains('kuis') ||
             notificationMessage.contains('quiz'));
     final actionRoute = isQuizReminder ? '/kerjakan-kuis' : '/dengarkan-syair';
-    final actionLabel = isQuizReminder
-        ? 'Kerjakan Kuis Sekarang'
-        : 'Dengarkan Syair Sekarang';
+    final actionLabel = isQuizReminder ? 'Mulai kuis' : 'Dengarkan syair';
+    final senderName = isTeacher
+        ? notif.teacherName ?? 'Ustadz/ah'
+        : isAppreciation
+        ? 'Catatan belajarmu'
+        : isSystem
+        ? 'Pengingat Imrithy'
+        : 'Teman belajar';
+    final message = isTeacher
+        ? notif.message
+        : isAppreciation
+        ? 'MasyaAllah, target belajarmu hari ini sudah tercapai. Pertahankan semangat dan streak-mu!'
+        : isSystem
+        ? notif?.message ??
+              'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus.'
+        : 'Luangkan sedikit waktu untuk tikror atau muraja’ah hari ini. Semangat menjaga hafalanmu!';
+    const accentColor = Color(0xFF5BAEF0);
 
-    showDialog(
+    final screenSize = MediaQuery.sizeOf(context);
+    final screenPadding = MediaQuery.paddingOf(context);
+    final bubbleWidth = screenSize.width < 372 ? screenSize.width - 32 : 340.0;
+    final bellBox =
+        _notificationBellKey.currentContext?.findRenderObject() as RenderBox?;
+    final bellPosition = bellBox?.localToGlobal(Offset.zero) ?? Offset(16, 60);
+    final bellSize = bellBox?.size ?? const Size(44, 44);
+    final bubbleLeft =
+        (bellPosition.dx + bellSize.width / 2 - bubbleWidth * 0.28)
+            .clamp(16.0, screenSize.width - bubbleWidth - 16)
+            .toDouble();
+    final bubbleTop = (bellPosition.dy + bellSize.height - screenPadding.top)
+        .clamp(0.0, screenSize.height - screenPadding.vertical - 300)
+        .toDouble();
+    final tailLeft = (bellPosition.dx + bellSize.width / 2 - bubbleLeft - 8)
+        .clamp(18.0, bubbleWidth - 34)
+        .toDouble();
+    final bubbleOrigin = Alignment((tailLeft / bubbleWidth * 2) - 1, -1);
+
+    showGeneralDialog<void>(
       context: context,
-      builder: (dialogCtx) {
-        return Dialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: isTeacher
-                        ? const Color(0xFFE8F1FC)
-                        : (isAppreciation
-                              ? const Color(0xFFE6F7ED)
-                              : (isSystem
-                                    ? const Color(0xFFFFF3E0)
-                                    : const Color(0xFFF1F5F9))),
-                    shape: BoxShape.circle,
+      barrierDismissible: true,
+      barrierLabel: 'Tutup pesan',
+      barrierColor: Colors.black.withValues(alpha: 0.10),
+      transitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (dialogContext, animation, secondaryAnimation) {
+        return SafeArea(
+          child: Stack(
+            children: [
+              Positioned(
+                left: bubbleLeft,
+                top: bubbleTop,
+                width: bubbleWidth,
+                child: ScaleTransition(
+                  alignment: bubbleOrigin,
+                  scale: Tween<double>(begin: 0.08, end: 1).animate(
+                    CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeOutBack,
+                      reverseCurve: Curves.easeInCubic,
+                    ),
                   ),
-                  child: Center(
-                    child: Icon(
-                      isTeacher
-                          ? Icons.campaign_rounded
-                          : (isAppreciation
-                                ? Icons.check_circle_rounded
-                                : (isSystem
-                                      ? Icons.alarm_on_rounded
-                                      : Icons.schedule_rounded)),
-                      size: 32,
-                      color: isTeacher
-                          ? const Color(0xFF65A6F1)
-                          : (isAppreciation
-                                ? const Color(0xFF10B981)
-                                : (isSystem
-                                      ? const Color(0xFFFFA231)
-                                      : Colors.grey)),
+                  child: FadeTransition(
+                    opacity: animation,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.topLeft,
+                          child: Padding(
+                            padding: EdgeInsets.only(left: tailLeft),
+                            child: const CustomPaint(
+                              size: Size(18, 10),
+                              painter: _NotificationBubbleTailPainter(),
+                            ),
+                          ),
+                        ),
+                        Material(
+                          color: Colors.transparent,
+                          child: Container(
+                            width: bubbleWidth,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: const Color(0xFFD8E9FB),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(
+                                    0xFF1D3557,
+                                  ).withValues(alpha: 0.22),
+                                  blurRadius: 34,
+                                  offset: const Offset(0, 18),
+                                ),
+                              ],
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_notificationBellKey.currentContext ==
+                                        null &&
+                                    notif == null)
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      18,
+                                      16,
+                                      18,
+                                    ),
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFF1F7FF),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              isTeacher
+                                                  ? 'PESAN PERSONAL'
+                                                  : isAppreciation
+                                                  ? 'PROGRES BELAJAR'
+                                                  : isSystem
+                                                  ? 'WAKTUNYA TIKROR'
+                                                  : 'CATATAN HARI INI',
+                                              style: const TextStyle(
+                                                color: Color(0xFF5BAEF0),
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.8,
+                                              ),
+                                            ),
+                                            const Spacer(),
+                                            InkWell(
+                                              onTap: () =>
+                                                  Navigator.pop(dialogContext),
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                              child: const Padding(
+                                                padding: EdgeInsets.all(5),
+                                                child: Icon(
+                                                  Icons.close_rounded,
+                                                  color: Color(0xFF5BAEF0),
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 14),
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    isTeacher
+                                                        ? 'Ada pesan untukmu'
+                                                        : isAppreciation
+                                                        ? 'Targetmu tercapai'
+                                                        : isSystem
+                                                        ? 'Jaga streak-mu'
+                                                        : 'Yuk muraja’ah',
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF243B63),
+                                                      fontSize: 21,
+                                                      height: 1.1,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 6),
+                                                  Text(
+                                                    senderName,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: Color(0xFF718096),
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Icon(
+                                              isTeacher
+                                                  ? isQuizReminder
+                                                        ? Icons.quiz_rounded
+                                                        : Icons
+                                                              .menu_book_rounded
+                                                  : isAppreciation
+                                                  ? Icons.verified_rounded
+                                                  : isSystem
+                                                  ? Icons
+                                                        .hourglass_bottom_rounded
+                                                  : Icons.auto_stories_rounded,
+                                              color: Color(0xFF5BAEF0),
+                                              size: 24,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    18,
+                                    20,
+                                    16,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Container(
+                                            width: 30,
+                                            height: 30,
+                                            decoration: BoxDecoration(
+                                              color: accentColor.withValues(
+                                                alpha: 0.12,
+                                              ),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Icon(
+                                              isTeacher
+                                                  ? Icons.person_rounded
+                                                  : Icons.auto_awesome_rounded,
+                                              color: accentColor,
+                                              size: 17,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 9),
+                                          Text(
+                                            isTeacher
+                                                ? 'Dari $senderName'
+                                                : 'Untuk $userName',
+                                            style: TextStyle(
+                                              color: const Color(0xFF475569),
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          Text(
+                                            isTeacher
+                                                ? 'HARI INI'
+                                                : isSystem
+                                                ? '20:00'
+                                                : 'HARI INI',
+                                            style: TextStyle(
+                                              color: Colors.grey.shade500,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.fromLTRB(
+                                          14,
+                                          14,
+                                          14,
+                                          14,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0xFFD8E9FB),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              width: 3,
+                                              height: 46,
+                                              decoration: BoxDecoration(
+                                                color: accentColor,
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Text(
+                                                message,
+                                                textAlign: TextAlign.left,
+                                                style: const TextStyle(
+                                                  fontSize: 15,
+                                                  height: 1.55,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: Color(0xFF334155),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 18),
+                                      if (!isAppreciation)
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: FilledButton.icon(
+                                            onPressed: () async {
+                                              Navigator.pop(dialogContext);
+                                              await Navigator.pushNamed(
+                                                context,
+                                                actionRoute,
+                                              );
+                                              if (mounted) _loadStreak();
+                                            },
+                                            icon: isQuizReminder
+                                                ? null
+                                                : const Icon(
+                                                    Icons.headphones_rounded,
+                                                    size: 18,
+                                                  ),
+                                            label: Text(actionLabel),
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: const Color(
+                                                0xFFFFA231,
+                                              ),
+                                              foregroundColor: Colors.white,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 14,
+                                                  ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(15),
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 13,
+                                            horizontal: 14,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEAF7F2),
+                                            borderRadius: BorderRadius.circular(
+                                              15,
+                                            ),
+                                          ),
+                                          child: const Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                Icons.check_circle_rounded,
+                                                color: Color(0xFF149875),
+                                                size: 18,
+                                              ),
+                                              SizedBox(width: 8),
+                                              Text(
+                                                'Hebat, lanjutkan besok!',
+                                                style: TextStyle(
+                                                  color: Color(0xFF14785F),
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      Center(
+                                        child: TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(dialogContext),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                Colors.blueGrey.shade500,
+                                          ),
+                                          child: const Text('Nanti dulu'),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  isTeacher
-                      ? notif.title
-                      : (isAppreciation
-                            ? 'Target Belajar Tercapai! 🎉'
-                            : (isSystem
-                                  ? (notif?.title ??
-                                        '⏰ Pengingat Pergantian Hari!')
-                                  : 'Pengingat Muraja’ah')),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF2D2D2D),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  isTeacher
-                      ? 'Dari: ${notif.teacherName ?? "Ustadz/ah"}'
-                      : (isAppreciation
-                            ? 'Terima kasih sudah belajar hari ini'
-                            : (isSystem
-                                  ? 'Pengingat Otomatis Sistem (20:00)'
-                                  : 'Pengingat santai untuk hari ini')),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: isTeacher
-                        ? const Color(0xFF2563EB)
-                        : (isAppreciation
-                              ? const Color(0xFF059669)
-                              : (isSystem
-                                    ? const Color(0xFFD97706)
-                                    : Colors.grey)),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: Text(
-                    isTeacher
-                        ? notif.message
-                        : (isAppreciation
-                              ? 'MasyaAllah, target belajarmu hari ini sudah tercapai. Pertahankan semangat dan streak-mu!'
-                              : (isSystem
-                                    ? (notif?.message ??
-                                          'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus 🔥')
-                                    : 'Luangkan sedikit waktu untuk tikror atau muraja’ah hari ini. Semangat menjaga hafalanmu!')),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.grey.shade800,
-                      height: 1.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF65A6F1),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      elevation: 0,
-                    ),
-                    onPressed: () async {
-                      Navigator.pop(dialogCtx);
-                      await Navigator.pushNamed(context, actionRoute);
-                      if (mounted) _loadStreak();
-                    },
-                    child: Text(
-                      actionLabel,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text(
-                    'Tutup',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
+      transitionBuilder: (context, animation, secondaryAnimation, child) =>
+          child,
     );
   }
 
@@ -1849,4 +2114,38 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
       ),
     );
   }
+}
+
+class _NotificationBubbleTailPainter extends CustomPainter {
+  const _NotificationBubbleTailPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, size.height)
+      ..lineTo(size.width / 2, 0)
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.fill,
+    );
+    final outline = Path()
+      ..moveTo(0, size.height)
+      ..lineTo(size.width / 2, 0)
+      ..lineTo(size.width, size.height);
+    canvas.drawPath(
+      outline,
+      Paint()
+        ..color = const Color(0xFFD8E9FB)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _NotificationBubbleTailPainter oldDelegate) =>
+      false;
 }

@@ -847,13 +847,7 @@ class _DengarkanSyairPageState extends State<DengarkanSyairPage> {
                       ),
                     )
                   : GestureDetector(
-                      onTap: () async {
-                        if (_isPlaying) {
-                          await _audioPlayer.pause();
-                        } else {
-                          await _audioPlayer.resume();
-                        }
-                      },
+                      onTap: () => _playBab(_currentBab!),
                       child: Container(
                         width: 40,
                         height: 40,
