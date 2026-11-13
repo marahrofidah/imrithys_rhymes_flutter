@@ -785,11 +785,37 @@ class SupabaseService {
         onConflict: 'student_id,notification_date',
       );
 
+      try {
+        await _client.functions.invoke(
+          'send-student-push',
+          body: {
+            'class_id': classId,
+            'teacher_id': teacherId,
+            'student_id': studentId,
+            'notification_date': todayStr,
+            'title': title.trim(),
+            'message': message.trim(),
+          },
+        );
+      } catch (pushError) {
+        debugPrint('Instant push delivery failed: $pushError');
+      }
+
       return true;
     } catch (e) {
       debugPrint('Send student notification error: $e');
       return false;
     }
+  }
+
+  Future<void> saveStudentPushToken({
+    required String studentId,
+    required String token,
+  }) async {
+    await _client.rpc(
+      'register_student_push_token',
+      params: {'p_student_id': studentId, 'p_token': token},
+    );
   }
 
   /// Ambil notifikasi hari ini untuk murid tertentu:

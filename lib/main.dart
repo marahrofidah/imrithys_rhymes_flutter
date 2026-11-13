@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'services/supabase_service.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
+import 'services/push_notification_service.dart';
+import 'firebase_options.dart';
 import 'features/auth/landing_page.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/register_page.dart';
@@ -38,6 +41,14 @@ void main() async {
 
   await AuthService().initialize();
   await NotificationService().initialize();
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    await PushNotificationService().initialize();
+  } catch (e) {
+    debugPrint('Firebase Messaging is not configured on this platform: $e');
+  }
 
   runApp(const MyApp());
 }

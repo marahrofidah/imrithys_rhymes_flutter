@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../services/supabase_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/push_notification_service.dart';
 import '../../models/daily_notification_model.dart';
 
 class StudentDashboardPage extends StatefulWidget {
@@ -166,6 +167,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
 
   Future<void> _loadDailyNotification(String classId) async {
     try {
+      await PushNotificationService().registerStudentDevice(userId);
       final supabase = SupabaseService();
       final isActiveToday = await supabase.isStudentActiveToday(userId);
       final notif = await supabase.getTodayNotificationForStudent(
@@ -180,9 +182,9 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
         _hasUnreadNotification = notif != null;
       });
 
-      if (isActiveToday) {
+      if (isActiveToday || (notif != null && !notif.isFromSystem)) {
         await NotificationService().cancelDailyReminder();
-      } else if (notif != null && !notif.isFromSystem) {
+      } else if (notif != null && notif.isFromSystem) {
         await NotificationService().scheduleDaily20Reminder(
           title: '📢 ${notif.title}',
           body: notif.message,

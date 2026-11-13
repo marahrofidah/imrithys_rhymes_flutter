@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "547070127732",
+    "project_id": "imrithys-rhymes-2dbff",
+    "storage_bucket": "imrithys-rhymes-2dbff.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:547070127732:android:c849350d22bea0147c6b21",
+        "android_client_info": {
+          "package_name": "com.example.imrithys_rhymes"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAwHk0TvKmRZ1qKati5EMatvHVtbXffE4Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
