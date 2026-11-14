@@ -24,7 +24,6 @@ class TeacherStudentDetailPage extends StatefulWidget {
 
 class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
   static const _blue = Color(0xFF65A6F1);
-  static const _orange = Color(0xFFFFA126);
 
   late Future<List<Map<String, dynamic>>> _history;
   late Future<Map<String, int>> _listeningWeek;
@@ -73,7 +72,7 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                 .length;
             final now = DateTime.now();
             final today = DateTime(now.year, now.month, now.day);
-            final weekStart = today.subtract(Duration(days: today.weekday % 7));
+            final weekStart = today.subtract(Duration(days: today.weekday - 1));
             final activeDays = history
                 .map(
                   (e) => DateTime.tryParse(e['attempted_at']?.toString() ?? ''),
@@ -81,6 +80,9 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                 .whereType<DateTime>()
                 .map((date) => DateTime(date.year, date.month, date.day))
                 .toSet();
+            final attemptScores = history.reversed
+                .map((attempt) => _asInt(attempt['score']))
+                .toList();
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
@@ -233,7 +235,9 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                                   labels[index],
                                   style: TextStyle(
                                     fontSize: 9,
-                                    color: isToday ? _blue : Colors.black38,
+                                    color: isToday
+                                        ? Color(0xFFFFA231)
+                                        : Colors.black38,
                                     fontWeight: isToday
                                         ? FontWeight.bold
                                         : FontWeight.normal,
@@ -246,10 +250,13 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     color: active
-                                        ? _blue
+                                        ? Color(0xFFFFA231)
                                         : const Color(0xFFF1F3F6),
                                     border: isToday
-                                        ? Border.all(color: _blue, width: 1.5)
+                                        ? Border.all(
+                                            color: Color(0xFFFFA231),
+                                            width: 1.5,
+                                          )
                                         : null,
                                   ),
                                   child: active
@@ -265,7 +272,9 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                                   '${day.day}',
                                   style: TextStyle(
                                     fontSize: 9,
-                                    color: isToday ? _blue : Colors.black38,
+                                    color: isToday
+                                        ? Color(0xFFFFA231)
+                                        : Colors.black38,
                                   ),
                                 ),
                               ],
@@ -307,7 +316,7 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                             value: (widget.quizPassed / 33).clamp(0.0, 1.0),
                             minHeight: 8,
                             backgroundColor: const Color(0xFFEAF2FC),
-                            color: _blue,
+                            color: Color(0xFFFFA231),
                           ),
                         ),
                       ),
@@ -318,22 +327,7 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                         title: 'Percobaan kuis',
                         value: snapshot.hasData ? '${history.length}' : '…',
                         imagePath: 'assets/images/kuis.webp',
-                        chart: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(7, (index) {
-                            final day = weekStart.add(Duration(days: index));
-                            final active = activeDays.contains(day);
-                            return Container(
-                              width: 8,
-                              height: active ? 19 : 7,
-                              decoration: BoxDecoration(
-                                color: active ? _blue : const Color(0xFFEAF2FC),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                            );
-                          }),
-                        ),
+                        chart: _quizAttemptsChart(attemptScores),
                       ),
                     ),
                   ],
@@ -373,6 +367,25 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
           },
         ),
       ),
+    );
+  }
+
+  Widget _quizAttemptsChart(List<int> scores) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisAlignment: MainAxisAlignment.start,
+      children: scores.map((score) {
+        final height = (20 * score.clamp(0, 100) / 100).clamp(3.0, 20.0);
+        return Container(
+          width: 10,
+          margin: const EdgeInsets.only(right: 6),
+          height: height,
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFA231),
+            borderRadius: BorderRadius.circular(5),
+          ),
+        );
+      }).toList(),
     );
   }
 
@@ -566,7 +579,6 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
         labels = days;
         dailyCounts = days.map((day) => counts?[dateKey(day)] ?? 0).toList();
     }
-    final total = dailyCounts.fold<int>(0, (a, b) => a + b);
     final maxCount = dailyCounts.fold<int>(0, (a, b) => a > b ? a : b);
     final chartScale = maxCount < 5 ? 5 : maxCount;
 
@@ -617,15 +629,6 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                   if (value != null) setState(() => _listeningPeriod = value);
                 },
               ),
-              const SizedBox(width: 6),
-              Text(
-                '$total kali',
-                style: const TextStyle(
-                  color: _blue,
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 15),
@@ -633,7 +636,7 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
             const LinearProgressIndicator(
               minHeight: 8,
               backgroundColor: Color(0xFFEAF2FC),
-              color: _blue,
+              color: Color(0xFFFFA231),
             )
           else
             SizedBox(
@@ -685,7 +688,9 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 9,
-                              color: isToday ? _blue : Colors.black45,
+                              color: isToday
+                                  ? Color(0xFFFFA231)
+                                  : Colors.black45,
                               fontWeight: isToday
                                   ? FontWeight.bold
                                   : FontWeight.normal,
@@ -747,12 +752,16 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: passed ? const Color(0xFFE6F7ED) : const Color(0xFFFFF2E2),
+              color: passed
+                  ? const Color(0xFFE6F7ED)
+                  : const Color.fromARGB(255, 255, 226, 226),
               shape: BoxShape.circle,
             ),
             child: Icon(
               passed ? Icons.check_rounded : Icons.replay_rounded,
-              color: passed ? const Color(0xFF29A36A) : _orange,
+              color: passed
+                  ? const Color(0xFF29A36A)
+                  : const Color.fromARGB(255, 210, 0, 0),
             ),
           ),
           const SizedBox(width: 12),
@@ -791,7 +800,9 @@ class _TeacherStudentDetailPageState extends State<TeacherStudentDetailPage> {
                 passed ? 'Lulus' : 'Belum lulus',
                 style: TextStyle(
                   fontSize: 11,
-                  color: passed ? const Color(0xFF29A36A) : _orange,
+                  color: passed
+                      ? const Color(0xFF29A36A)
+                      : const Color.fromARGB(255, 210, 0, 0),
                 ),
               ),
             ],
@@ -853,7 +864,7 @@ class _ListeningFrequencyPainter extends CustomPainter {
     });
 
     final linePaint = Paint()
-      ..color = const Color(0xFF65A6F1)
+      ..color = const Color(0xFFFFA231)
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
@@ -864,7 +875,7 @@ class _ListeningFrequencyPainter extends CustomPainter {
     }
     canvas.drawPath(path, linePaint);
 
-    final pointPaint = Paint()..color = const Color(0xFF65A6F1);
+    final pointPaint = Paint()..color = const Color(0xFFFFA231);
     for (final point in points) {
       canvas.drawCircle(point, 3.5, pointPaint);
     }

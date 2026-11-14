@@ -100,7 +100,12 @@ class SupabaseService {
       'action': 'list',
       'teacher_id': teacherId,
       'teacher_password': teacherPassword,
-    });
+    }).timeout(
+      const Duration(seconds: 15),
+      onTimeout: () => throw Exception(
+        'Koneksi terlalu lama. Periksa internet lalu coba lagi.',
+      ),
+    );
     final data = response as Map<String, dynamic>;
     final requests = data['requests'];
     if (requests is! List) {

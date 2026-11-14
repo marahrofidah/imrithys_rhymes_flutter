@@ -153,38 +153,74 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            // Info icon
-                            GestureDetector(
-                              onTap: () =>
-                                  Navigator.pushNamed(context, '/teacher-info'),
-                              child: Container(
-                                width: 50,
-                                height: 50,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: const Color(0xFFA3C7F0),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.15,
-                                      ),
-                                      blurRadius: 5,
-                                      spreadRadius: 1,
-                                      offset: const Offset(0, 2),
+                            Row(
+                              children: [
+                                GestureDetector(
+                                  onTap: () => Navigator.pushNamed(
+                                    context,
+                                    '/teacher-info',
+                                  ),
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: const Color(0xFFA3C7F0),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.15,
+                                          ),
+                                          blurRadius: 5,
+                                          spreadRadius: 1,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                                child: const Center(
-                                  child: Text(
-                                    'i',
-                                    style: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color.fromARGB(255, 255, 255, 255),
+                                    child: const Center(
+                                      child: Text(
+                                        'i',
+                                        style: TextStyle(
+                                          fontSize: 29,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
+                                const SizedBox(width: 9),
+                                GestureDetector(
+                                  onTap: _classModel == null
+                                      ? null
+                                      : _showPasswordResetRequestsDialog,
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.white,
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.15,
+                                          ),
+                                          blurRadius: 5,
+                                          spreadRadius: 1,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Icon(
+                                      Icons.notifications_none_rounded,
+                                      color: _classModel == null
+                                          ? Colors.grey.shade400
+                                          : const Color(0xFF568FD2),
+                                      size: 23,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
 
                             // Logo tengah
@@ -381,26 +417,6 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
         _buildStatsRow(),
         const SizedBox(height: 20),
 
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: _classModel == null
-                ? null
-                : _showPasswordResetRequestsDialog,
-            icon: const Icon(Icons.lock_reset_rounded),
-            label: const Text('Permintaan reset password'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF568FD2),
-              side: const BorderSide(color: Color(0xFFA3C7F0)),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-
         // ── Daftar Murid ──
         const Text(
           'Daftar Murid',
@@ -421,8 +437,16 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
 
   Future<void> _showPasswordResetRequestsDialog() async {
     final passwordController = TextEditingController();
+    passwordController.text =
+        AuthService().teacherPasswordForSession ?? '';
+    final newPasswordController = TextEditingController();
+    final confirmController = TextEditingController();
     var isLoading = false;
+    var isSubmitting = false;
+    var autoLoadStarted = false;
     String? errorMessage;
+    String? selectedRequestId;
+    String? selectedStudentName;
     List<Map<String, dynamic>>? requests;
 
     Future<void> loadRequests(
@@ -449,6 +473,7 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
           requests = result;
           isLoading = false;
         });
+        AuthService().rememberTeacherPasswordForSession(password);
       } catch (error) {
         if (!dialogContext.mounted) return;
         setDialogState(() {
@@ -461,11 +486,71 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Permintaan reset password'),
+        builder: (dialogContext, setDialogState) {
+          if (requests == null &&
+              passwordController.text.isNotEmpty &&
+              !autoLoadStarted) {
+            autoLoadStarted = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogContext.mounted) {
+                loadRequests(dialogContext, setDialogState);
+              }
+            });
+          }
+          return AlertDialog(
+          title: Text(
+            selectedRequestId == null
+                ? 'Permintaan reset password'
+                : 'Password baru untuk $selectedStudentName',
+          ),
           content: SizedBox(
             width: 360,
-            child: requests == null
+            child: selectedRequestId != null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: newPasswordController,
+                        obscureText: true,
+                        enabled: !isSubmitting,
+                        decoration: const InputDecoration(
+                          labelText: 'Password sementara (min. 6 karakter)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: confirmController,
+                        obscureText: true,
+                        enabled: !isSubmitting,
+                        decoration: const InputDecoration(
+                          labelText: 'Ulangi password',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      if (errorMessage != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          errorMessage!,
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
+                : requests == null && passwordController.text.isNotEmpty
+                ? isLoading
+                    ? const SizedBox(
+                        height: 90,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    : Text(
+                        errorMessage ?? 'Gagal memuat permintaan.',
+                        style: const TextStyle(color: Colors.red),
+                      )
+                : requests == null
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -521,26 +606,11 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
                           trailing: TextButton(
                             onPressed: isLoading
                                 ? null
-                                : () async {
-                                    final approved =
-                                        await _showSetTemporaryPasswordDialog(
-                                          requestId: request['id'] as String,
-                                          studentName: name,
-                                          teacherPassword:
-                                              passwordController.text,
-                                        );
-                                    if (approved == true &&
-                                        dialogContext.mounted) {
-                                      setDialogState(() {
-                                        requests = requests!
-                                            .where(
-                                              (item) =>
-                                                  item['id'] != request['id'],
-                                            )
-                                            .toList();
-                                      });
-                                    }
-                                  },
+                                : () => setDialogState(() {
+                                    selectedRequestId = request['id'] as String;
+                                    selectedStudentName = name;
+                                    errorMessage = null;
+                                  }),
                             child: const Text('Setujui'),
                           ),
                         );
@@ -549,11 +619,95 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
                   ),
           ),
           actions: [
-            TextButton(
-              onPressed: isLoading ? null : () => Navigator.pop(dialogContext),
-              child: const Text('Tutup'),
-            ),
-            if (requests == null)
+            if (selectedRequestId != null) ...[
+              TextButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () => setDialogState(() {
+                        selectedRequestId = null;
+                        selectedStudentName = null;
+                        errorMessage = null;
+                        newPasswordController.clear();
+                        confirmController.clear();
+                      }),
+                child: const Text('Kembali'),
+              ),
+              FilledButton(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        final password = newPasswordController.text;
+                        if (password.length < 6 || password.length > 128) {
+                          setDialogState(() => errorMessage =
+                              'Password harus terdiri dari 6 sampai 128 karakter.');
+                          return;
+                        }
+                        if (password != confirmController.text) {
+                          setDialogState(() => errorMessage =
+                              'Password belum sama.');
+                          return;
+                        }
+                        setDialogState(() {
+                          isSubmitting = true;
+                          errorMessage = null;
+                        });
+                        try {
+                          final completedRequestId = selectedRequestId!;
+                          final studentName = selectedStudentName ?? 'Murid';
+                          await SupabaseService().approvePasswordReset(
+                            teacherId: teacherId,
+                            teacherPassword: passwordController.text,
+                            requestId: completedRequestId,
+                            newPassword: password,
+                          );
+                          if (!mounted || !dialogContext.mounted) return;
+                          setDialogState(() {
+                            requests = requests
+                                ?.where((item) => item['id'] != completedRequestId)
+                                .toList();
+                            selectedRequestId = null;
+                            selectedStudentName = null;
+                            isSubmitting = false;
+                            errorMessage = null;
+                            newPasswordController.clear();
+                            confirmController.clear();
+                          });
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Password baru untuk $studentName berhasil dibuat. Sampaikan kepada murid.',
+                              ),
+                              duration: const Duration(seconds: 5),
+                            ),
+                          );
+                        } catch (error) {
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() {
+                            isSubmitting = false;
+                            errorMessage = error.toString().replaceFirst(
+                              'Exception: ',
+                              '',
+                            );
+                          });
+                        }
+                      },
+                child: isSubmitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Simpan password'),
+              ),
+            ] else ...[
+              TextButton(
+                onPressed: isLoading
+                    ? null
+                    : () => Navigator.pop(dialogContext),
+                child: const Text('Tutup'),
+              ),
+            ],
+            if (selectedRequestId == null && requests == null)
               FilledButton(
                 onPressed: isLoading
                     ? null
@@ -564,133 +718,20 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Lihat permintaan'),
+                    : Text(
+                        passwordController.text.isNotEmpty
+                            ? 'Coba lagi'
+                            : 'Lihat permintaan',
+                      ),
               ),
           ],
-        ),
+        );
+        },
       ),
     );
     passwordController.dispose();
-  }
-
-  Future<bool?> _showSetTemporaryPasswordDialog({
-    required String requestId,
-    required String studentName,
-    required String teacherPassword,
-  }) async {
-    final passwordController = TextEditingController();
-    final confirmController = TextEditingController();
-    var isSubmitting = false;
-    String? errorMessage;
-
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: Text('Password baru untuk $studentName'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: passwordController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Password sementara (min. 6 karakter)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: confirmController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Ulangi password',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (errorMessage != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  errorMessage!,
-                  style: const TextStyle(color: Colors.red, fontSize: 12),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () => Navigator.pop(dialogContext, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: isSubmitting
-                  ? null
-                  : () async {
-                      final password = passwordController.text;
-                      if (password.length < 6 || password.length > 128) {
-                        setDialogState(() {
-                          errorMessage =
-                              'Password harus terdiri dari 6 sampai 128 karakter.';
-                        });
-                        return;
-                      }
-                      if (password != confirmController.text) {
-                        setDialogState(() {
-                          errorMessage = 'Password belum sama.';
-                        });
-                        return;
-                      }
-
-                      setDialogState(() {
-                        isSubmitting = true;
-                        errorMessage = null;
-                      });
-                      try {
-                        await SupabaseService().approvePasswordReset(
-                          teacherId: teacherId,
-                          teacherPassword: teacherPassword,
-                          requestId: requestId,
-                          newPassword: password,
-                        );
-                        if (!mounted || !dialogContext.mounted) return;
-                        Navigator.pop(dialogContext, true);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Password baru untuk $studentName berhasil dibuat. Sampaikan kepada murid.',
-                            ),
-                            duration: const Duration(seconds: 5),
-                          ),
-                        );
-                      } catch (error) {
-                        if (!dialogContext.mounted) return;
-                        setDialogState(() {
-                          isSubmitting = false;
-                          errorMessage = error.toString().replaceFirst(
-                            'Exception: ',
-                            '',
-                          );
-                        });
-                      }
-                    },
-              child: isSubmitting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Simpan password'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    passwordController.dispose();
+    newPasswordController.dispose();
     confirmController.dispose();
-    return approved;
   }
 
   // ─────────────────────────────────────────

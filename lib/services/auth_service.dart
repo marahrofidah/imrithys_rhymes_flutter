@@ -8,6 +8,7 @@ class AuthService {
   static final AuthService _instance = AuthService._internal();
   late SharedPreferences _prefs;
   UserModel? _currentUser;
+  String? _teacherPasswordForSession;
 
   factory AuthService() {
     return _instance;
@@ -29,6 +30,7 @@ class AuthService {
 
     if (user != null) {
       _currentUser = user;
+      _teacherPasswordForSession = user.isTeacher ? password : null;
       await _saveUser(user);
       return user;
     }
@@ -37,12 +39,19 @@ class AuthService {
 
   Future<void> logout() async {
     _currentUser = null;
+    _teacherPasswordForSession = null;
     await _prefs.remove('current_user');
   }
 
   // ========== USER SESSION ==========
 
   UserModel? get currentUser => _currentUser;
+
+  String? get teacherPasswordForSession => _teacherPasswordForSession;
+
+  void rememberTeacherPasswordForSession(String password) {
+    if (isTeacher) _teacherPasswordForSession = password;
+  }
 
   bool get isLoggedIn => _currentUser != null;
 

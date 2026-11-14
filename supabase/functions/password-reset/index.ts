@@ -103,6 +103,7 @@ Deno.serve(async (request) => {
           .from('password_reset_requests')
           .select('id')
           .eq('student_id', studentQuery.data.id)
+          .eq('status', 'pending')
           .gte('created_at', cooldownStart)
           .limit(1);
         if (recentError) throw recentError;
@@ -121,7 +122,10 @@ Deno.serve(async (request) => {
         if (enrollmentError) throw enrollmentError;
 
         for (const enrollment of enrollments ?? []) {
-          const teacherId = enrollment.classes?.[0]?.teacher_id;
+          const relatedClass = enrollment.classes;
+          const teacherId = Array.isArray(relatedClass)
+            ? relatedClass[0]?.teacher_id
+            : relatedClass?.teacher_id;
           if (typeof teacherId !== 'string') continue;
 
           const { data: pending, error: pendingError } = await admin
