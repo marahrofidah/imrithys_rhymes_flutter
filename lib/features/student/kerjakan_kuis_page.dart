@@ -646,7 +646,7 @@ class _KerjakanKuisPageState extends State<KerjakanKuisPage> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Kerjakan kuis dan tingkatkan progressmu👀',
+            'Kerjakan kuis dan tingkatkan progressmu',
             style: TextStyle(fontSize: 14, color: Colors.white70),
           ),
           const SizedBox(height: 10),
@@ -787,7 +787,7 @@ class _KerjakanKuisPageState extends State<KerjakanKuisPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              '⏳Mulai Kuis',
+              'Mulai Kuis',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -846,7 +846,7 @@ class _KerjakanKuisPageState extends State<KerjakanKuisPage> {
                 ),
                 child: const Column(
                   children: [
-                    Text('📝', style: TextStyle(fontSize: 36)),
+                    Text('Kuis', style: TextStyle(fontSize: 36)),
                     SizedBox(height: 8),
                     Text(
                       'Belum ada riwayat kuis',

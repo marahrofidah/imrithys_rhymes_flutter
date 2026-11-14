@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../../services/supabase_service.dart';
 import '../../services/auth_service.dart';
 
@@ -161,7 +161,7 @@ class _QuizSessionPageState extends State<QuizSessionPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('😔', style: TextStyle(fontSize: 64)),
+            const Text('Belum ada hasil', style: TextStyle(fontSize: 64)),
             const SizedBox(height: 16),
             const Text(
               'Soal belum tersedia',
@@ -423,7 +423,7 @@ class _QuizSessionPageState extends State<QuizSessionPage> {
                 child: Column(
                   children: [
                     Text(
-                      passed ? '🎉' : '💪',
+                      passed ? 'Lulus' : 'Tetap semangat',
                       style: const TextStyle(fontSize: 64),
                     ),
                     const SizedBox(height: 16),

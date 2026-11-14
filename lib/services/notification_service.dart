@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -42,10 +42,10 @@ class NotificationService {
       // Darwin / iOS settings
       const DarwinInitializationSettings darwinSettings =
           DarwinInitializationSettings(
-        requestAlertPermission: true,
-        requestBadgePermission: true,
-        requestSoundPermission: true,
-      );
+            requestAlertPermission: true,
+            requestBadgePermission: true,
+            requestSoundPermission: true,
+          );
 
       const InitializationSettings initSettings = InitializationSettings(
         android: androidSettings,
@@ -63,7 +63,8 @@ class NotificationService {
       if (Platform.isAndroid) {
         final androidImplementation = _notificationsPlugin
             .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>();
+              AndroidFlutterLocalNotificationsPlugin
+            >();
 
         if (androidImplementation != null) {
           await androidImplementation.createNotificationChannel(
@@ -101,15 +102,16 @@ class NotificationService {
 
       const AndroidNotificationDetails androidDetails =
           AndroidNotificationDetails(
-        channelId,
-        channelName,
-        channelDescription: channelDescription,
-        importance: Importance.high,
-        priority: Priority.high,
-        showWhen: true,
-      );
+            channelId,
+            channelName,
+            channelDescription: channelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+            showWhen: true,
+          );
 
-      const DarwinNotificationDetails darwinDetails = DarwinNotificationDetails();
+      const DarwinNotificationDetails darwinDetails =
+          DarwinNotificationDetails();
 
       const NotificationDetails platformDetails = NotificationDetails(
         android: androidDetails,
@@ -129,10 +131,7 @@ class NotificationService {
   }
 
   /// Menjadwalkan pengingat harian pada pukul 20:00 setiap hari
-  Future<void> scheduleDaily20Reminder({
-    String? title,
-    String? body,
-  }) async {
+  Future<void> scheduleDaily20Reminder({String? title, String? body}) async {
     try {
       if (!_isInitialized) await initialize();
 
@@ -140,13 +139,13 @@ class NotificationService {
 
       const AndroidNotificationDetails androidDetails =
           AndroidNotificationDetails(
-        channelId,
-        channelName,
-        channelDescription: channelDescription,
-        importance: Importance.high,
-        priority: Priority.high,
-        playSound: true,
-      );
+            channelId,
+            channelName,
+            channelDescription: channelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+            playSound: true,
+          );
 
       const NotificationDetails platformDetails = NotificationDetails(
         android: androidDetails,
@@ -158,9 +157,10 @@ class NotificationService {
         scheduledDate: scheduledTime,
         notificationDetails: platformDetails,
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        title: title ?? '⏰ Pengingat Belajar Imrithy (20.00)',
-        body: body ??
-            'Pergantian hari segera tiba! Cek pesan gurumu atau selesaikan tikror malam ini agar streak tetap terjaga 🔥',
+        title: title ?? 'Pengingat Belajar Imrithy (20.00)',
+        body:
+            body ??
+            'Pergantian hari segera tiba! Cek pesan gurumu atau selesaikan tikror malam ini agar streak tetap terjaga',
         matchDateTimeComponents: DateTimeComponents.time,
       );
 
@@ -173,8 +173,15 @@ class NotificationService {
   /// Menghitung waktu pukul 20:00 terdekat
   tz.TZDateTime _nextInstanceOf20PM() {
     final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
-    tz.TZDateTime scheduledDate =
-        tz.TZDateTime(tz.local, now.year, now.month, now.day, 20, 0, 0);
+    tz.TZDateTime scheduledDate = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      20,
+      0,
+      0,
+    );
 
     if (scheduledDate.isBefore(now)) {
       scheduledDate = scheduledDate.add(const Duration(days: 1));

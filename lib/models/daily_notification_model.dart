@@ -1,4 +1,4 @@
-class DailyNotificationModel {
+﻿class DailyNotificationModel {
   final String id;
   final String classId;
   final String? teacherId;
@@ -84,9 +84,9 @@ class DailyNotificationModel {
       studentId: studentId,
       teacherName: 'Sistem Imrithy',
       senderType: 'system',
-      title: customTitle ?? '⏰ Pengingat Pergantian Hari!',
+      title: customTitle ?? 'Pengingat Pergantian Hari!',
       message: customMessage ??
-          'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus 🔥',
+          'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus',
       notificationDate: now,
       createdAt: now,
     );

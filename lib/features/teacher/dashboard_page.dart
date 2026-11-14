@@ -7,6 +7,7 @@ import '../../services/supabase_service.dart';
 import '../../models/class_model.dart';
 import 'stats_page.dart';
 import 'profile_page.dart';
+import 'student_detail_page.dart';
 
 class TeacherDashboardPage extends StatefulWidget {
   const TeacherDashboardPage({super.key});
@@ -380,6 +381,26 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
         _buildStatsRow(),
         const SizedBox(height: 20),
 
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _classModel == null
+                ? null
+                : _showPasswordResetRequestsDialog,
+            icon: const Icon(Icons.lock_reset_rounded),
+            label: const Text('Permintaan reset password'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF568FD2),
+              side: const BorderSide(color: Color(0xFFA3C7F0)),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+
         // ── Daftar Murid ──
         const Text(
           'Daftar Murid',
@@ -396,6 +417,280 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
         const SizedBox(height: 100),
       ],
     );
+  }
+
+  Future<void> _showPasswordResetRequestsDialog() async {
+    final passwordController = TextEditingController();
+    var isLoading = false;
+    String? errorMessage;
+    List<Map<String, dynamic>>? requests;
+
+    Future<void> loadRequests(
+      BuildContext dialogContext,
+      StateSetter setDialogState,
+    ) async {
+      final password = passwordController.text;
+      if (password.isEmpty) {
+        setDialogState(() => errorMessage = 'Password guru harus diisi.');
+        return;
+      }
+
+      setDialogState(() {
+        isLoading = true;
+        errorMessage = null;
+      });
+      try {
+        final result = await SupabaseService().getPasswordResetRequests(
+          teacherId: teacherId,
+          teacherPassword: password,
+        );
+        if (!dialogContext.mounted) return;
+        setDialogState(() {
+          requests = result;
+          isLoading = false;
+        });
+      } catch (error) {
+        if (!dialogContext.mounted) return;
+        setDialogState(() {
+          isLoading = false;
+          errorMessage = error.toString().replaceFirst('Exception: ', '');
+        });
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Permintaan reset password'),
+          content: SizedBox(
+            width: 360,
+            child: requests == null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Masukkan password akun guru untuk melihat permintaan murid.',
+                        style: TextStyle(fontSize: 13, height: 1.4),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: passwordController,
+                        obscureText: true,
+                        enabled: !isLoading,
+                        decoration: const InputDecoration(
+                          labelText: 'Password guru',
+                          border: OutlineInputBorder(),
+                        ),
+                        onSubmitted: (_) =>
+                            loadRequests(dialogContext, setDialogState),
+                      ),
+                      if (errorMessage != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          errorMessage!,
+                          style: const TextStyle(
+                            color: Colors.red,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  )
+                : requests!.isEmpty
+                ? const Text('Belum ada permintaan reset password.')
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 360),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: requests!.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final request = requests![index];
+                        final student =
+                            request['student'] as Map<String, dynamic>? ?? {};
+                        final name =
+                            student['full_name'] as String? ??
+                            student['username'] as String? ??
+                            'Murid';
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(name),
+                          subtitle: Text(student['username'] as String? ?? ''),
+                          trailing: TextButton(
+                            onPressed: isLoading
+                                ? null
+                                : () async {
+                                    final approved =
+                                        await _showSetTemporaryPasswordDialog(
+                                          requestId: request['id'] as String,
+                                          studentName: name,
+                                          teacherPassword:
+                                              passwordController.text,
+                                        );
+                                    if (approved == true &&
+                                        dialogContext.mounted) {
+                                      setDialogState(() {
+                                        requests = requests!
+                                            .where(
+                                              (item) =>
+                                                  item['id'] != request['id'],
+                                            )
+                                            .toList();
+                                      });
+                                    }
+                                  },
+                            child: const Text('Setujui'),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isLoading ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Tutup'),
+            ),
+            if (requests == null)
+              FilledButton(
+                onPressed: isLoading
+                    ? null
+                    : () => loadRequests(dialogContext, setDialogState),
+                child: isLoading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Lihat permintaan'),
+              ),
+          ],
+        ),
+      ),
+    );
+    passwordController.dispose();
+  }
+
+  Future<bool?> _showSetTemporaryPasswordDialog({
+    required String requestId,
+    required String studentName,
+    required String teacherPassword,
+  }) async {
+    final passwordController = TextEditingController();
+    final confirmController = TextEditingController();
+    var isSubmitting = false;
+    String? errorMessage;
+
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text('Password baru untuk $studentName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password sementara (min. 6 karakter)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: confirmController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Ulangi password',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (errorMessage != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorMessage!,
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final password = passwordController.text;
+                      if (password.length < 6 || password.length > 128) {
+                        setDialogState(() {
+                          errorMessage =
+                              'Password harus terdiri dari 6 sampai 128 karakter.';
+                        });
+                        return;
+                      }
+                      if (password != confirmController.text) {
+                        setDialogState(() {
+                          errorMessage = 'Password belum sama.';
+                        });
+                        return;
+                      }
+
+                      setDialogState(() {
+                        isSubmitting = true;
+                        errorMessage = null;
+                      });
+                      try {
+                        await SupabaseService().approvePasswordReset(
+                          teacherId: teacherId,
+                          teacherPassword: teacherPassword,
+                          requestId: requestId,
+                          newPassword: password,
+                        );
+                        if (!mounted || !dialogContext.mounted) return;
+                        Navigator.pop(dialogContext, true);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Password baru untuk $studentName berhasil dibuat. Sampaikan kepada murid.',
+                            ),
+                            duration: const Duration(seconds: 5),
+                          ),
+                        );
+                      } catch (error) {
+                        if (!dialogContext.mounted) return;
+                        setDialogState(() {
+                          isSubmitting = false;
+                          errorMessage = error.toString().replaceFirst(
+                            'Exception: ',
+                            '',
+                          );
+                        });
+                      }
+                    },
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Simpan password'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    passwordController.dispose();
+    confirmController.dispose();
+    return approved;
   }
 
   // ─────────────────────────────────────────
@@ -565,19 +860,19 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
       return;
     }
 
+    final firstName = studentName.trim().split(RegExp(r'\s+')).first;
     final templates = isActiveToday
         ? [
-            'Alhamdulillah, sudah belajar hari ini. Semoga hafalannya makin lancar, ya!',
-            'Terima kasih sudah rajin belajar. Tetap semangat muraja’ah!',
-            'MasyaAllah, pertahankan kebiasaan baiknya. Semangat!',
+            'Pintar, $firstName! Sudah belajar hari ini.',
+            'Bagus, tetap semangat murajaah, ya, $firstName!',
+            'Alhamdulillah, pertahankan semangat belajarnya, $firstName!',
           ]
         : [
-            'Ayo tikror 5 kali hari ini, ya. Semangat!',
-            'Yuk muraja’ah sebentar supaya hafalannya makin kuat.',
-            'Kalau sempat, kerjakan kuis bab hari ini, ya.',
-            'Ditunggu setoran hafalannya. Semangat!',
+            '$firstName, belajar sebentar hari ini, ya!',
+            'Jangan lupa murajaah, $firstName!',
+            'Ayo lanjutkan hafalannya hari ini, $firstName!',
+            '$firstName, kerjakan kuis hari ini, ya!',
           ];
-    final firstName = studentName.trim().split(RegExp(r'\s+')).first;
     int selectedTemplateIndex = 0;
     bool isSubmitting = false;
 
@@ -1014,194 +1309,218 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
     required bool isActiveToday,
     required bool isNotifiedToday,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(30),
+      child: InkWell(
         borderRadius: BorderRadius.circular(30),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.15),
-            blurRadius: 5,
-            spreadRadius: 1,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // Info murid
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        name,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF2D2D2D),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    if (isActiveToday)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE6F7ED),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          'Selesai',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF10B981),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Kuis selesai: $quizDone/33',
-                  style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
-                ),
-              ],
-            ),
-          ),
-
-          // Tombol Lonceng Pengingat Per-Murid
-          GestureDetector(
-            onTapUp: (details) => _showSendNotificationToStudentDialog(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => TeacherStudentDetailPage(
               studentId: studentId,
               studentName: name,
+              quizPassed: quizDone,
+              streak: streak,
               isActiveToday: isActiveToday,
-              anchorPosition: details.globalPosition,
             ),
-            child: Container(
-              width: 40,
-              height: 40,
-              margin: const EdgeInsets.only(right: 10),
-              decoration: BoxDecoration(
-                color: isNotifiedToday
-                    ? const Color(0xFFE8F1FC)
-                    : (isActiveToday
-                          ? Colors.grey.shade100
-                          : const Color(0xFFFFF4E5)),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isNotifiedToday
-                      ? const Color(0xFF65A6F1)
-                      : (isActiveToday
-                            ? Colors.grey.shade300
-                            : const Color(0xFFFFA231)),
-                  width: 1.2,
-                ),
+          ),
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.15),
+                blurRadius: 5,
+                spreadRadius: 1,
+                offset: const Offset(0, 3),
               ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Icon(
-                    isNotifiedToday
-                        ? Icons.notifications_active_rounded
-                        : Icons.notifications_none_rounded,
-                    size: 20,
-                    color: isNotifiedToday
-                        ? const Color(0xFF65A6F1)
-                        : (isActiveToday
-                              ? Colors.grey.shade500
-                              : const Color(0xFFFFA231)),
-                  ),
-                  if (isNotifiedToday)
-                    Positioned(
-                      right: 6,
-                      top: 6,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF10B981),
-                          shape: BoxShape.circle,
+            ],
+          ),
+          child: Row(
+            children: [
+              // Info murid
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF2D2D2D),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
+                        const SizedBox(width: 6),
+                        if (isActiveToday)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE6F7ED),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Text(
+                              'Selesai',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF10B981),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Kuis selesai: $quizDone/33',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey.shade500,
                       ),
                     ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ),
 
-          // Streak badge
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: isActiveToday
-                  ? const Color(0xFFFFF3E0)
-                  : Colors.grey.shade100,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ColorFiltered(
-                  colorFilter: isActiveToday
-                      ? const ColorFilter.mode(
-                          Colors.transparent,
-                          BlendMode.dst,
-                        )
-                      : const ColorFilter.matrix([
-                          0.2126,
-                          0.7152,
-                          0.0722,
-                          0,
-                          0,
-                          0.2126,
-                          0.7152,
-                          0.0722,
-                          0,
-                          0,
-                          0.2126,
-                          0.7152,
-                          0.0722,
-                          0,
-                          0,
-                          0,
-                          0,
-                          0,
-                          1,
-                          0,
-                        ]),
-                  child: Image.asset(
-                    'assets/images/api.webp',
-                    width: 22,
-                    height: 22,
-                    fit: BoxFit.contain,
+              // Tombol Lonceng Pengingat Per-Murid
+              GestureDetector(
+                onTapUp: (details) => _showSendNotificationToStudentDialog(
+                  studentId: studentId,
+                  studentName: name,
+                  isActiveToday: isActiveToday,
+                  anchorPosition: details.globalPosition,
+                ),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  margin: const EdgeInsets.only(right: 10),
+                  decoration: BoxDecoration(
+                    color: isNotifiedToday
+                        ? const Color(0xFFE8F1FC)
+                        : (isActiveToday
+                              ? Colors.grey.shade100
+                              : const Color(0xFFFFF4E5)),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isNotifiedToday
+                          ? const Color(0xFF65A6F1)
+                          : (isActiveToday
+                                ? Colors.grey.shade300
+                                : const Color(0xFFFFA231)),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        isNotifiedToday
+                            ? Icons.notifications_active_rounded
+                            : Icons.notifications_none_rounded,
+                        size: 20,
+                        color: isNotifiedToday
+                            ? const Color(0xFF65A6F1)
+                            : (isActiveToday
+                                  ? Colors.grey.shade500
+                                  : const Color(0xFFFFA231)),
+                      ),
+                      if (isNotifiedToday)
+                        Positioned(
+                          right: 6,
+                          top: 6,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF10B981),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  '$streak',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: isActiveToday
-                        ? const Color(0xFFFF6B00)
-                        : Colors.grey,
-                  ),
+              ),
+
+              // Streak badge
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
                 ),
-              ],
-            ),
+                decoration: BoxDecoration(
+                  color: isActiveToday
+                      ? const Color(0xFFFFF3E0)
+                      : Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ColorFiltered(
+                      colorFilter: isActiveToday
+                          ? const ColorFilter.mode(
+                              Colors.transparent,
+                              BlendMode.dst,
+                            )
+                          : const ColorFilter.matrix([
+                              0.2126,
+                              0.7152,
+                              0.0722,
+                              0,
+                              0,
+                              0.2126,
+                              0.7152,
+                              0.0722,
+                              0,
+                              0,
+                              0.2126,
+                              0.7152,
+                              0.0722,
+                              0,
+                              0,
+                              0,
+                              0,
+                              0,
+                              1,
+                              0,
+                            ]),
+                      child: Image.asset(
+                        'assets/images/api.webp',
+                        width: 22,
+                        height: 22,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$streak',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: isActiveToday
+                            ? const Color(0xFFFF6B00)
+                            : Colors.grey,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1212,7 +1531,7 @@ class _TeacherDashboardPageState extends State<TeacherDashboardPage> {
       padding: const EdgeInsets.symmetric(vertical: 40),
       child: Column(
         children: [
-          const Text('📚', style: TextStyle(fontSize: 48)),
+          const Text('Buku', style: TextStyle(fontSize: 48)),
           const SizedBox(height: 12),
           Text(
             'Belum ada murid yang bergabung',

@@ -16,6 +16,8 @@ class StudentDashboardPage extends StatefulWidget {
 }
 
 class _StudentDashboardPageState extends State<StudentDashboardPage> {
+  static const String _noNotificationCardId = '__no_notification_card__';
+
   int _selectedIndex = 0;
   late final String userName;
   late final String userGender;
@@ -27,6 +29,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
   String? _classId;
   DailyNotificationModel? _dailyNotification;
   bool _hasUnreadNotification = false;
+  String? _dismissedNotificationId;
   final GlobalKey _notificationBellKey = GlobalKey();
   List<Map<String, dynamic>> _topActiveClassmates = [];
   bool _loadingClassmates = false;
@@ -43,7 +46,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
     _loadStreak();
   }
 
-  Future<void> _loadStreak() async {
+  Future<void> _loadStreak({bool loadRelatedData = true}) async {
     if (userId.isEmpty) return;
     try {
       bool streakReset = false;
@@ -52,7 +55,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
       if (_isClassMode) {
         streakReset = await SupabaseService().checkAndResetStreak(userId);
         count = await SupabaseService().getStudentStreakCount(userId);
-        if (_classId != null) {
+        if (loadRelatedData && _classId != null) {
           _loadClassmates(_classId!);
           _loadDailyNotification(_classId!);
         }
@@ -133,7 +136,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
     }
   }
 
-  Future<void> _checkEnrollment() async {
+  Future<void> _checkEnrollment({bool loadRelatedData = true}) async {
     try {
       final enrollments = await SupabaseService()
           .getStudentClassesWithEnrollment(userId);
@@ -149,10 +152,10 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
         _checkingEnrollment = false;
       });
 
-      if (classId != null) {
+      if (classId != null && loadRelatedData) {
         _loadClassmates(classId);
         _loadDailyNotification(classId);
-      } else {
+      } else if (classId == null && loadRelatedData) {
         NotificationService().scheduleDaily20Reminder();
       }
     } catch (e) {
@@ -162,6 +165,20 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
           _checkingEnrollment = false;
         });
       }
+    }
+  }
+
+  Future<void> _refreshDashboard() async {
+    await _checkEnrollment(loadRelatedData: false);
+    await _loadStreak(loadRelatedData: false);
+
+    if (!mounted) return;
+    final classId = _classId;
+    if (_isClassMode && classId != null) {
+      await Future.wait([
+        _loadClassmates(classId),
+        _loadDailyNotification(classId),
+      ]);
     }
   }
 
@@ -180,14 +197,17 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
         _isActiveToday = isActiveToday;
         _dailyNotification = notif;
         _hasUnreadNotification = notif != null;
+        if (notif?.id != _dismissedNotificationId) {
+          _dismissedNotificationId = null;
+        }
       });
 
       if (isActiveToday || (notif != null && !notif.isFromSystem)) {
         await NotificationService().cancelDailyReminder();
       } else if (notif != null && notif.isFromSystem) {
         await NotificationService().scheduleDaily20Reminder(
-          title: '📢 ${notif.title}',
-          body: notif.message,
+          title: _withoutEmoji(notif.title),
+          body: _withoutEmoji(notif.message),
         );
       } else {
         await NotificationService().scheduleDaily20Reminder();
@@ -220,7 +240,10 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                     shape: BoxShape.circle,
                   ),
                   child: const Center(
-                    child: Text('💔', style: TextStyle(fontSize: 34)),
+                    child: Text(
+                      'Streak terputus',
+                      style: TextStyle(fontSize: 34),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -473,7 +496,7 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                                       ).showSnackBar(
                                         SnackBar(
                                           content: Text(
-                                            'Berhasil bergabung ke ${classData.name}! 🎉',
+                                            'Berhasil bergabung ke ${classData.name}!',
                                           ),
                                           backgroundColor: const Color(
                                             0xFF65A6F1,
@@ -610,558 +633,565 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
       extendBody: true,
       body: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top Header Row (scrolls with page content)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Info & Notification Icons
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Info icon
-                        GestureDetector(
-                          onTap: () => Navigator.pushNamed(context, '/info'),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(0xFFA3C7F0),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.10),
-                                  blurRadius: 5,
-                                  spreadRadius: 1,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: const Center(
-                              child: Text(
-                                'i',
-                                style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color.fromARGB(255, 255, 255, 255),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-
-                        // Bell notification icon
-                        GestureDetector(
-                          key: _notificationBellKey,
-                          onTap: () {
-                            setState(() => _hasUnreadNotification = false);
-                            _showNotificationDialog(_dailyNotification);
-                          },
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: const Color(0xFFA3C7F0),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.10,
-                                      ),
-                                      blurRadius: 5,
-                                      spreadRadius: 1,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.notifications_rounded,
-                                    color: Colors.white,
-                                    size: 22,
-                                  ),
-                                ),
-                              ),
-                              if (_hasUnreadNotification &&
-                                  _dailyNotification != null)
-                                Positioned(
-                                  right: 1,
-                                  top: 1,
-                                  child: Container(
-                                    width: 13,
-                                    height: 13,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFEF4444),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 2,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // Logo tengah
-                    Image.asset(
-                      'assets/images/imrithys_rhymes.webp',
-                      height: 48,
-                      fit: BoxFit.contain,
-                    ),
-
-                    // User avatar — sesuai gender dari database
-                    GestureDetector(
-                      onTap: () => Navigator.pushNamed(context, '/profile'),
-                      child: Container(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.grey.shade200,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.15),
-                              blurRadius: 5,
-                              spreadRadius: 1,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                          image: DecorationImage(
-                            image: AssetImage(
-                              userGender == 'laki-laki'
-                                  ? 'assets/images/laki-laki.webp'
-                                  : userGender == 'perempuan'
-                                  ? 'assets/images/perempuan.webp'
-                                  : 'assets/images/person.webp',
-                            ),
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Container(
-                  width: double.infinity,
-                  height: 195,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF65A6F1),
-                    borderRadius: BorderRadius.circular(50),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 5,
-                        spreadRadius: 1,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.hardEdge,
-                  child: Stack(
+        child: RefreshIndicator(
+          color: const Color(0xFFFFA231),
+          onRefresh: _refreshDashboard,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Top Header Row (scrolls with page content)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      // Teks kiri
-                      Positioned(
-                        left: 30,
-                        top: 0,
-                        bottom: 0,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'Assalamualaikum,\n$userName',
-                              style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                height: 1.3,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            const Text(
-                              'Siap menaklukkan\nbait hari ini?',
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: Colors.white,
-                                height: 1.4,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Theme(
-                              data: Theme.of(
-                                context,
-                              ).copyWith(cardColor: Colors.white),
-                              child: PopupMenuButton<bool>(
-                                onSelected: (bool isClass) {
-                                  _handleModeChange(isClass);
-                                },
-                                offset: const Offset(0, 40),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                itemBuilder: (context) => [
-                                  const PopupMenuItem<bool>(
-                                    value: false,
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.menu_book_rounded,
-                                          color: Color(0xFF65A6F1),
-                                        ),
-                                        SizedBox(width: 10),
-                                        Text(
-                                          'Mandiri',
-                                          style: TextStyle(
-                                            color: Color(0xFF2D2D2D),
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const PopupMenuItem<bool>(
-                                    value: true,
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.school_rounded,
-                                          color: Color(0xFF65A6F1),
-                                        ),
-                                        SizedBox(width: 10),
-                                        Text(
-                                          'Dalam Kelas',
-                                          style: TextStyle(
-                                            color: Color(0xFF2D2D2D),
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                      // Info & Notification Icons
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Info icon
+                          GestureDetector(
+                            onTap: () => Navigator.pushNamed(context, '/info'),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFFA3C7F0),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.10),
+                                    blurRadius: 5,
+                                    spreadRadius: 1,
+                                    offset: const Offset(0, 2),
                                   ),
                                 ],
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 6,
+                              ),
+                              child: const Center(
+                                child: Text(
+                                  'i',
+                                  style: TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color.fromARGB(255, 255, 255, 255),
                                   ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+
+                          // Bell notification icon
+                          GestureDetector(
+                            key: _notificationBellKey,
+                            onTap: () {
+                              setState(() => _hasUnreadNotification = false);
+                              _showNotificationDialog(_dailyNotification);
+                            },
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: const Color(0xFFFCC100),
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        _isClassMode
-                                            ? Icons.school_rounded
-                                            : Icons.menu_book_rounded,
-                                        color: const Color(0xFF65A6F1),
-                                        size: 16,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        _isClassMode
-                                            ? 'Dalam Kelas'
-                                            : 'Mandiri',
-                                        style: const TextStyle(
-                                          color: Color(0xFF65A6F1),
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFFA3C7F0),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.10,
                                         ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      const Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        color: Color(0xFF65A6F1),
-                                        size: 16,
+                                        blurRadius: 5,
+                                        spreadRadius: 1,
+                                        offset: const Offset(0, 2),
                                       ),
                                     ],
                                   ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      Positioned(
-                        right: 20,
-                        bottom: 0,
-                        child: Image.asset(
-                          'assets/images/person.webp',
-                          height: 140,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                if (_classId != null && _isClassMode) ...[
-                  _buildSimpleClassmateLeaderboard(),
-                  const SizedBox(height: 14),
-                ],
-
-                // ── Notifikasi Harian Card (Pesan Guru / Sistem 20:00) ──
-                _buildDailyNotificationCard(),
-                const SizedBox(height: 14),
-
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 30,
-                    vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFA231),
-                    borderRadius: BorderRadius.circular(50),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 5,
-                        spreadRadius: 1,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      // Lingkaran putih dengan api + angka streak
-                      Container(
-                        padding: const EdgeInsets.only(
-                          left: 12,
-                          right: 18,
-                          top: 12,
-                          bottom: 12,
-                        ),
-                        decoration: const BoxDecoration(
-                          color: Color.fromARGB(139, 255, 255, 255),
-                          borderRadius: BorderRadius.all(Radius.circular(40)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            ColorFiltered(
-                              colorFilter: _isActiveToday
-                                  ? const ColorFilter.mode(
-                                      Colors.transparent,
-                                      BlendMode.dst,
-                                    )
-                                  : const ColorFilter.matrix([
-                                      0.2126,
-                                      0.7152,
-                                      0.0722,
-                                      0,
-                                      0,
-                                      0.2126,
-                                      0.7152,
-                                      0.0722,
-                                      0,
-                                      0,
-                                      0.2126,
-                                      0.7152,
-                                      0.0722,
-                                      0,
-                                      0,
-                                      0,
-                                      0,
-                                      0,
-                                      1,
-                                      0,
-                                    ]),
-                              child: Image.asset(
-                                'assets/images/api.webp',
-                                width: 38,
-                                height: 38,
-                                fit: BoxFit.contain,
-                              ),
-                            ),
-                            const SizedBox(width: 0),
-                            Text(
-                              '$_streakCount',
-                              style: TextStyle(
-                                fontSize: 38,
-                                fontWeight: FontWeight.bold,
-                                color: _isActiveToday
-                                    ? const Color(0xFFFF6B00)
-                                    : Colors.grey,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      // Teks Focus Track
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Focus Track',
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ),
-                            SizedBox(height: 4),
-                            Text(
-                              'Dengarkan 1 Bab Syair sebanyak 5x agar Focus Track bertambah',
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: Colors.white,
-                                height: 1.4,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                const Center(
-                  child: Text(
-                    'Rhymes Activity',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Color.fromARGB(221, 131, 131, 131),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 0),
-
-                GestureDetector(
-                  onTap: () async {
-                    await Navigator.pushNamed(context, '/dengarkan-syair');
-                    // Refresh streak setelah kembali dari halaman sy
-                    _loadStreak();
-                  },
-                  child: SizedBox(
-                    height: 140,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          top: 20,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF6E6EB0),
-                              borderRadius: BorderRadius.circular(50),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.15),
-                                  blurRadius: 5,
-                                  spreadRadius: 1,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            padding: const EdgeInsets.only(
-                              left: 130,
-                              right: 20,
-                              top: 12,
-                              bottom: 12,
-                            ),
-                            child: const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Dengarkan Syair',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white,
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.notifications_rounded,
+                                      color: Colors.white,
+                                      size: 22,
+                                    ),
                                   ),
                                 ),
-                                SizedBox(height: 6),
-                                Text(
-                                  'Pilih bab yang ingin kamu\ndengarkan!',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: Colors.white,
-                                    height: 1.4,
+                                if (_hasUnreadNotification &&
+                                    _dailyNotification != null)
+                                  Positioned(
+                                    right: 1,
+                                    top: 1,
+                                    child: Container(
+                                      width: 13,
+                                      height: 13,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEF4444),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 2,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
                               ],
                             ),
                           ),
+                        ],
+                      ),
+
+                      // Logo tengah
+                      Image.asset(
+                        'assets/images/imrithys_rhymes.webp',
+                        height: 48,
+                        fit: BoxFit.contain,
+                      ),
+
+                      // User avatar — sesuai gender dari database
+                      GestureDetector(
+                        onTap: () => Navigator.pushNamed(context, '/profile'),
+                        child: Container(
+                          width: 50,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.grey.shade200,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.15),
+                                blurRadius: 5,
+                                spreadRadius: 1,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                            image: DecorationImage(
+                              image: AssetImage(
+                                userGender == 'laki-laki'
+                                    ? 'assets/images/laki-laki.webp'
+                                    : userGender == 'perempuan'
+                                    ? 'assets/images/perempuan.webp'
+                                    : 'assets/images/person.webp',
+                              ),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
                         ),
+                      ),
+                    ],
+                  ),
+                  if (_dailyNotification == null
+                      ? _dismissedNotificationId != _noNotificationCardId
+                      : _dailyNotification!.id != _dismissedNotificationId) ...[
+                    const SizedBox(height: 8),
+                    _buildDailyNotificationCard(),
+                  ],
+                  const SizedBox(height: 20),
+                  Container(
+                    width: double.infinity,
+                    height: 195,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF65A6F1),
+                      borderRadius: BorderRadius.circular(50),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 5,
+                          spreadRadius: 1,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.hardEdge,
+                    child: Stack(
+                      children: [
+                        // Teks kiri
                         Positioned(
-                          left: -5,
+                          left: 30,
                           top: 0,
+                          bottom: 0,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                'Assalamualaikum,\n$userName',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                  height: 1.3,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              const Text(
+                                'Siap menaklukkan\nbait hari ini?',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: Colors.white,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Theme(
+                                data: Theme.of(
+                                  context,
+                                ).copyWith(cardColor: Colors.white),
+                                child: PopupMenuButton<bool>(
+                                  onSelected: (bool isClass) {
+                                    _handleModeChange(isClass);
+                                  },
+                                  offset: const Offset(0, 40),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  itemBuilder: (context) => [
+                                    const PopupMenuItem<bool>(
+                                      value: false,
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.menu_book_rounded,
+                                            color: Color(0xFF65A6F1),
+                                          ),
+                                          SizedBox(width: 10),
+                                          Text(
+                                            'Mandiri',
+                                            style: TextStyle(
+                                              color: Color(0xFF2D2D2D),
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const PopupMenuItem<bool>(
+                                      value: true,
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.school_rounded,
+                                            color: Color(0xFF65A6F1),
+                                          ),
+                                          SizedBox(width: 10),
+                                          Text(
+                                            'Dalam Kelas',
+                                            style: TextStyle(
+                                              color: Color(0xFF2D2D2D),
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: const Color(0xFFFCC100),
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _isClassMode
+                                              ? Icons.school_rounded
+                                              : Icons.menu_book_rounded,
+                                          color: const Color(0xFF65A6F1),
+                                          size: 16,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          _isClassMode
+                                              ? 'Dalam Kelas'
+                                              : 'Mandiri',
+                                          style: const TextStyle(
+                                            color: Color(0xFF65A6F1),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        const Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          color: Color(0xFF65A6F1),
+                                          size: 16,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        Positioned(
+                          right: 20,
+                          bottom: 0,
                           child: Image.asset(
-                            'assets/images/earphone.webp',
-                            width: 124,
-                            height: 124,
+                            'assets/images/person.webp',
+                            height: 140,
                             fit: BoxFit.contain,
                           ),
                         ),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
+                  const SizedBox(height: 14),
 
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _buildSquareCard(
-                        imagePath: 'assets/images/kuis_db.webp',
-                        label: 'Kerjakan\nKuis',
-                        color: const Color(0xFFF66893),
-                        imageAlignment: Alignment.topLeft,
-                        textAlign: TextAlign.right,
-                        onTap: () =>
-                            Navigator.pushNamed(context, '/kerjakan-kuis'),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: _buildSquareCard(
-                        imagePath: 'assets/images/kitab.webp',
-                        label: 'Pelajari\nKitab',
-                        color: const Color(0xFFFCC100),
-                        imageAlignment: Alignment.topRight,
-                        textAlign: TextAlign.left,
-                        onTap: () =>
-                            Navigator.pushNamed(context, '/pelajari-kitab'),
-                      ),
-                    ),
+                  if (_classId != null && _isClassMode) ...[
+                    _buildSimpleClassmateLeaderboard(),
+                    const SizedBox(height: 14),
                   ],
-                ),
-                const SizedBox(height: 130),
-              ],
+
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 30,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFA231),
+                      borderRadius: BorderRadius.circular(50),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 5,
+                          spreadRadius: 1,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        // Lingkaran putih dengan api + angka streak
+                        Container(
+                          padding: const EdgeInsets.only(
+                            left: 12,
+                            right: 18,
+                            top: 12,
+                            bottom: 12,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: Color.fromARGB(139, 255, 255, 255),
+                            borderRadius: BorderRadius.all(Radius.circular(40)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              ColorFiltered(
+                                colorFilter: _isActiveToday
+                                    ? const ColorFilter.mode(
+                                        Colors.transparent,
+                                        BlendMode.dst,
+                                      )
+                                    : const ColorFilter.matrix([
+                                        0.2126,
+                                        0.7152,
+                                        0.0722,
+                                        0,
+                                        0,
+                                        0.2126,
+                                        0.7152,
+                                        0.0722,
+                                        0,
+                                        0,
+                                        0.2126,
+                                        0.7152,
+                                        0.0722,
+                                        0,
+                                        0,
+                                        0,
+                                        0,
+                                        0,
+                                        1,
+                                        0,
+                                      ]),
+                                child: Image.asset(
+                                  'assets/images/api.webp',
+                                  width: 38,
+                                  height: 38,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                              const SizedBox(width: 0),
+                              Text(
+                                '$_streakCount',
+                                style: TextStyle(
+                                  fontSize: 38,
+                                  fontWeight: FontWeight.bold,
+                                  color: _isActiveToday
+                                      ? const Color(0xFFFF6B00)
+                                      : Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        // Teks Focus Track
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Focus Track',
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                              Text(
+                                'Dengarkan 1 Bab Syair sebanyak 5x agar Focus Track bertambah',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: Colors.white,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  const Center(
+                    child: Text(
+                      'Rhymes Activity',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Color.fromARGB(221, 131, 131, 131),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 0),
+
+                  GestureDetector(
+                    onTap: () async {
+                      await Navigator.pushNamed(context, '/dengarkan-syair');
+                      // Refresh streak setelah kembali dari halaman sy
+                      _loadStreak();
+                    },
+                    child: SizedBox(
+                      height: 140,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            top: 20,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF6E6EB0),
+                                borderRadius: BorderRadius.circular(50),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.15),
+                                    blurRadius: 5,
+                                    spreadRadius: 1,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              padding: const EdgeInsets.only(
+                                left: 130,
+                                right: 20,
+                                top: 12,
+                                bottom: 12,
+                              ),
+                              child: const Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'Dengarkan Syair',
+                                    style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  SizedBox(height: 6),
+                                  Text(
+                                    'Pilih bab yang ingin kamu\ndengarkan!',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      color: Colors.white,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: -5,
+                            top: 0,
+                            child: Image.asset(
+                              'assets/images/earphone.webp',
+                              width: 124,
+                              height: 124,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _buildSquareCard(
+                          imagePath: 'assets/images/kuis_db.webp',
+                          label: 'Kerjakan\nKuis',
+                          color: const Color(0xFFF66893),
+                          imageAlignment: Alignment.topLeft,
+                          textAlign: TextAlign.right,
+                          onTap: () =>
+                              Navigator.pushNamed(context, '/kerjakan-kuis'),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: _buildSquareCard(
+                          imagePath: 'assets/images/kitab.webp',
+                          label: 'Pelajari\nKitab',
+                          color: const Color(0xFFFCC100),
+                          imageAlignment: Alignment.topRight,
+                          textAlign: TextAlign.left,
+                          onTap: () =>
+                              Navigator.pushNamed(context, '/pelajari-kitab'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 130),
+                ],
+              ),
             ),
           ),
         ),
@@ -1493,158 +1523,103 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
     final now = DateTime.now();
     final isPast20 = now.hour >= 20;
 
-    // Jika mode mandiri dan belum jam 20, tidak perlu tampil
     if (!_isClassMode && !isPast20) return const SizedBox.shrink();
 
     final bool isFromTeacher = notif != null && !notif.isFromSystem;
     final bool isAppreciation = _isActiveToday && !isFromTeacher;
-    final bool isSystemFallback =
-        notif != null && notif.isFromSystem && !_isActiveToday;
+    final senderLabel = isFromTeacher
+        ? notif.teacherName ?? 'Ustadz/ah'
+        : isAppreciation
+        ? 'gurumu'
+        : 'temanmu';
+    final senderText = isFromTeacher
+        ? 'Pesan dari $senderLabel'
+        : isAppreciation
+        ? 'Catatan belajar dari $senderLabel'
+        : 'Pesan dari $senderLabel';
+    const accentColor = Color(0xFFFFA231);
+    const unreadColor = Color(0xFFE98217);
+    const messageBackgroundColor = Color(0xFFFFF3E0);
 
-    Color borderColor;
-    Color iconBgColor;
-    Color iconColor;
-    IconData cardIcon;
-    String badgeText;
-    Color badgeColor;
-    Color badgeTextColor;
-    String displayTitle;
-    String displayBody;
-
-    if (isFromTeacher) {
-      borderColor = const Color(0xFF65A6F1).withValues(alpha: 0.35);
-      iconBgColor = const Color(0xFFE8F1FC);
-      iconColor = const Color(0xFF65A6F1);
-      cardIcon = Icons.campaign_rounded;
-      badgeText = 'Pesan dari Ustadz/ah 📢';
-      badgeColor = const Color(0xFFE8F1FC);
-      badgeTextColor = const Color(0xFF2563EB);
-      displayTitle = notif.title;
-      displayBody = notif.message;
-    } else if (isAppreciation) {
-      borderColor = const Color(0xFF10B981).withValues(alpha: 0.35);
-      iconBgColor = const Color(0xFFE6F7ED);
-      iconColor = const Color(0xFF10B981);
-      cardIcon = Icons.check_circle_rounded;
-      badgeText = 'Belajar Hari Ini Selesai 🎉';
-      badgeColor = const Color(0xFFE6F7ED);
-      badgeTextColor = const Color(0xFF059669);
-      displayTitle = 'Target Belajar Tercapai! 🎉';
-      displayBody =
-          'MasyaAllah, target belajarmu hari ini sudah tercapai. Pertahankan semangat dan streak-mu!';
-    } else if (isSystemFallback || isPast20) {
-      borderColor = const Color(0xFFFFA231).withValues(alpha: 0.45);
-      iconBgColor = const Color(0xFFFFF3E0);
-      iconColor = const Color(0xFFF59E0B);
-      cardIcon = Icons.alarm_on_rounded;
-      badgeText = 'Pengingat Sistem (20:00) 🌙';
-      badgeColor = const Color(0xFFFEF3C7);
-      badgeTextColor = const Color(0xFFD97706);
-      displayTitle = notif?.title ?? '⏰ Pengingat Pergantian Hari!';
-      displayBody =
-          notif?.message ??
-          'Waktu hampir berganti ke esok hari! Yuk selesaikan tikror hari ini agar streak belajarmu tetap menyala 🔥';
-    } else {
-      borderColor = Colors.grey.shade300;
-      iconBgColor = const Color(0xFFF1F5F9);
-      iconColor = Colors.grey.shade600;
-      cardIcon = Icons.schedule_rounded;
-      badgeText = 'Pengingat Muraja’ah';
-      badgeColor = const Color(0xFFF1F5F9);
-      badgeTextColor = const Color(0xFF64748B);
-      displayTitle = 'Muraja’ah santai yuk!';
-      displayBody =
-          'Luangkan sedikit waktu untuk tikror atau muraja’ah hari ini. Semangat menjaga hafalanmu!';
-    }
-
-    return GestureDetector(
-      onTap: () {
-        setState(() => _hasUnreadNotification = false);
-        _showNotificationDialog(notif);
-      },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(32),
-          border: Border.all(color: borderColor, width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: iconBgColor,
-                        shape: BoxShape.circle,
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          decoration: BoxDecoration(
+            color: messageBackgroundColor,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFFFD9A8)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () {
+                  setState(() => _hasUnreadNotification = false);
+                  _showNotificationDialog(notif);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    left: 14,
+                    top: 10,
+                    bottom: 10,
+                    right: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 17,
+                        color: accentColor,
                       ),
-                      child: Icon(cardIcon, color: iconColor, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeColor,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        badgeText,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: badgeTextColor,
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: Text(
+                          senderText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF343A40),
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      if (_hasUnreadNotification) ...[
+                        const SizedBox(width: 7),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: unreadColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                const Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 14,
-                  color: Colors.grey,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              displayTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF2D2D2D),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              displayBody,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.grey.shade700,
-                height: 1.35,
+              IconButton(
+                tooltip: 'Tutup pengingat',
+                visualDensity: VisualDensity.compact,
+                iconSize: 17,
+                color: const Color(0xFF9A6B32),
+                onPressed: () {
+                  setState(() {
+                    _dismissedNotificationId =
+                        notif?.id ?? _noNotificationCardId;
+                  });
+                },
+                icon: const Icon(Icons.close_rounded),
               ),
-            ),
-          ],
+              const SizedBox(width: 3),
+            ],
+          ),
         ),
       ),
     );
@@ -1673,12 +1648,14 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
         ? 'Pengingat Imrithy'
         : 'Teman belajar';
     final message = isTeacher
-        ? notif.message
+        ? _withoutEmoji(notif.message)
         : isAppreciation
         ? 'MasyaAllah, target belajarmu hari ini sudah tercapai. Pertahankan semangat dan streak-mu!'
         : isSystem
-        ? notif?.message ??
-              'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus.'
+        ? _withoutEmoji(
+            notif?.message ??
+                'Waktu hampir berganti ke esok hari! Yuk luangkan 5 menit untuk tikror syair Imrithy agar streak belajarmu tetap menyala dan tidak terputus.',
+          )
         : 'Luangkan sedikit waktu untuk tikror atau muraja’ah hari ini. Semangat menjaga hafalanmu!';
     const accentColor = Color(0xFF5BAEF0);
 
@@ -1891,31 +1868,14 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
                                     children: [
                                       Row(
                                         children: [
-                                          Container(
-                                            width: 30,
-                                            height: 30,
-                                            decoration: BoxDecoration(
-                                              color: accentColor.withValues(
-                                                alpha: 0.12,
-                                              ),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Icon(
-                                              isTeacher
-                                                  ? Icons.person_rounded
-                                                  : Icons.auto_awesome_rounded,
-                                              color: accentColor,
-                                              size: 17,
-                                            ),
-                                          ),
                                           const SizedBox(width: 9),
                                           Text(
                                             isTeacher
                                                 ? 'Dari $senderName'
-                                                : 'Untuk $userName',
+                                                : 'Hai $userName dapet pesan nih!',
                                             style: TextStyle(
                                               color: const Color(0xFF475569),
-                                              fontSize: 12,
+                                              fontSize: 14,
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
@@ -2117,6 +2077,14 @@ class _StudentDashboardPageState extends State<StudentDashboardPage> {
     );
   }
 }
+
+String _withoutEmoji(String text) => text.replaceAll(
+  RegExp(
+    r'[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFD}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}\u{1F1E6}-\u{1F1FF}]',
+    unicode: true,
+  ),
+  '',
+);
 
 class _NotificationBubbleTailPainter extends CustomPainter {
   const _NotificationBubbleTailPainter();

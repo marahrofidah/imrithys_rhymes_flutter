@@ -85,6 +85,74 @@ class SupabaseService {
     }
   }
 
+  Future<void> requestPasswordReset(String usernameOrEmail) async {
+    await _invokePasswordReset({
+      'action': 'request',
+      'username': usernameOrEmail.trim(),
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getPasswordResetRequests({
+    required String teacherId,
+    required String teacherPassword,
+  }) async {
+    final response = await _invokePasswordReset({
+      'action': 'list',
+      'teacher_id': teacherId,
+      'teacher_password': teacherPassword,
+    });
+    final data = response as Map<String, dynamic>;
+    final requests = data['requests'];
+    if (requests is! List) {
+      throw const FormatException('Invalid password reset response');
+    }
+    return requests
+        .whereType<Map>()
+        .map((request) => Map<String, dynamic>.from(request))
+        .toList();
+  }
+
+  Future<void> approvePasswordReset({
+    required String teacherId,
+    required String teacherPassword,
+    required String requestId,
+    required String newPassword,
+  }) async {
+    await _invokePasswordReset({
+      'action': 'approve',
+      'teacher_id': teacherId,
+      'teacher_password': teacherPassword,
+      'request_id': requestId,
+      'new_password': newPassword,
+    });
+  }
+
+  Future<dynamic> _invokePasswordReset(Map<String, dynamic> body) async {
+    try {
+      final response = await _client.functions.invoke(
+        'password-reset',
+        body: body,
+      );
+      if (response.status < 200 || response.status >= 300) {
+        final responseData = response.data;
+        final message = responseData is Map<String, dynamic>
+            ? responseData['error']?.toString()
+            : null;
+        throw Exception(message ?? 'Password reset request failed');
+      }
+      return response.data;
+    } on FunctionException catch (error) {
+      final details = error.details;
+      final message = details is Map<String, dynamic>
+          ? details['error']?.toString()
+          : null;
+      if (message != null && message.isNotEmpty) {
+        throw Exception(message);
+      }
+      rethrow;
+    }
+  }
+
   // ========== CLASS METHODS ==========
 
   /// Generate kode kelas acak 6 karakter (huruf kapital + angka)
@@ -356,6 +424,68 @@ class SupabaseService {
       debugPrint('Get today listening counts error: $e');
       return {};
     }
+  }
+
+  /// Hitung seluruh aktivitas mendengar per tanggal untuk tujuh hari terakhir.
+  Future<Map<String, int>> getWeeklyListeningCounts(String studentId) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = today.subtract(const Duration(days: 6));
+    final end = today.add(const Duration(days: 1));
+    String dateKey(DateTime date) =>
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+    final counts = <String, int>{};
+    for (var i = 0; i < 7; i++) {
+      counts[dateKey(start.add(Duration(days: i)))] = 0;
+    }
+
+    try {
+      final response = await _client
+          .from('listening_logs')
+          .select('listened_at')
+          .eq('student_id', studentId)
+          .gte('listened_at', start.toUtc().toIso8601String())
+          .lt('listened_at', end.toUtc().toIso8601String());
+
+      for (final row in response as List) {
+        final listenedAt = DateTime.tryParse(row['listened_at']?.toString() ?? '');
+        if (listenedAt == null) continue;
+        final key = dateKey(listenedAt.toLocal());
+        if (counts.containsKey(key)) counts[key] = counts[key]! + 1;
+      }
+    } catch (e) {
+      debugPrint('Get weekly listening counts error: $e');
+    }
+
+    return counts;
+  }
+
+  /// Hitung aktivitas mendengar per tanggal sejak awal lima tahun terakhir.
+  Future<Map<String, int>> getYearlyListeningCounts(String studentId) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = DateTime(today.year - 4, 1, 1);
+    String dateKey(DateTime date) =>
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final counts = <String, int>{};
+    try {
+      final response = await _client
+          .from('listening_logs')
+          .select('listened_at')
+          .eq('student_id', studentId)
+          .gte('listened_at', start.toUtc().toIso8601String())
+          .lt('listened_at', today.add(const Duration(days: 1)).toUtc().toIso8601String());
+      for (final row in response as List) {
+        final listenedAt = DateTime.tryParse(row['listened_at']?.toString() ?? '');
+        if (listenedAt == null) continue;
+        final key = dateKey(listenedAt.toLocal());
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+    } catch (e) {
+      debugPrint('Get yearly listening counts error: $e');
+    }
+    return counts;
   }
 
   /// Ambil top 3 bab yang paling banyak didengar hari ini

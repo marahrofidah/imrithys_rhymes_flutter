@@ -131,7 +131,7 @@ class _RegisterPageState extends State<RegisterPage> {
           SnackBar(
             content: Text(
               _selectedRole == 'teacher'
-                  ? 'Pendaftaran guru berhasil! Kode kelas sudah dibuat 🎉'
+                  ? 'Pendaftaran guru berhasil! Kode kelas sudah dibuat'
                   : 'Pendaftaran murid berhasil! Selamat datang',
             ),
           ),

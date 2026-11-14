@@ -432,8 +432,6 @@ class _InfoPageState extends State<InfoPage> {
     );
   }
 
-
-
   Widget _buildStudentFeatures() {
     return Container(
       width: double.infinity,

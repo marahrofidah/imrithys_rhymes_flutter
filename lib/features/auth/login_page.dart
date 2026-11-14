@@ -139,6 +139,106 @@ class _LoginPageState extends State<LoginPage>
     }
   }
 
+  Future<void> _showPasswordResetDialog() async {
+    final usernameController = TextEditingController(
+      text: _usernameEmailController.text.trim(),
+    );
+    var isSubmitting = false;
+    String? errorMessage;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Lupa password?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Masukkan username akun murid. Permintaan reset akan diteruskan ke guru kelas.',
+                style: TextStyle(fontSize: 13, height: 1.4),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: usernameController,
+                enabled: !isSubmitting,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: 'Username atau email',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (errorMessage != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorMessage!,
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final username = usernameController.text.trim();
+                      if (username.isEmpty) {
+                        setDialogState(() {
+                          errorMessage = 'Username atau email harus diisi.';
+                        });
+                        return;
+                      }
+
+                      setDialogState(() {
+                        isSubmitting = true;
+                        errorMessage = null;
+                      });
+                      try {
+                        await SupabaseService().requestPasswordReset(username);
+                        if (!mounted || !dialogContext.mounted) return;
+                        Navigator.pop(dialogContext);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Jika akun murid ditemukan dan terdaftar di kelas, guru akan melihat permintaan reset.',
+                            ),
+                            duration: Duration(seconds: 5),
+                          ),
+                        );
+                      } catch (error) {
+                        if (!dialogContext.mounted) return;
+                        setDialogState(() {
+                          isSubmitting = false;
+                          errorMessage =
+                              'Permintaan gagal dikirim. Coba lagi nanti.';
+                        });
+                        debugPrint('Password reset request error: $error');
+                      }
+                    },
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Kirim permintaan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    usernameController.dispose();
+  }
+
   void _showClassCodeDialog(String studentId) {
     final TextEditingController classCodeController = TextEditingController();
     bool isLoadingCode = false;
@@ -562,7 +662,7 @@ class _LoginPageState extends State<LoginPage>
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
-                onPressed: () {},
+                onPressed: _isLoading ? null : _showPasswordResetDialog,
                 child: const Text(
                   'Lupa password?',
                   style: TextStyle(
